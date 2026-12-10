@@ -99,13 +99,13 @@ Windows (PowerShell):
 
 ```powershell
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-Start-Process $edge -ArgumentList '--user-data-dir="C:\shopee\.edge-profiles\toko1"','--remote-debugging-port=9222','--no-first-run','https://seller.shopee.co.id/'
+Start-Process $edge -ArgumentList '--user-data-dir="C:\shopee\.edge-profiles\toko1"','--remote-debugging-port=9222','--disk-cache-size=104857600','--no-first-run','https://seller.shopee.co.id/'
 ```
 
 macOS:
 
 ```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$HOME/.shopee-profiles/toko1" --remote-debugging-port=9222 https://seller.shopee.co.id/
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$HOME/.shopee-profiles/toko1" --remote-debugging-port=9222 --disk-cache-size=104857600 https://seller.shopee.co.id/
 ```
 
 Login di jendela itu (termasuk OTP/captcha). Login tersimpan di profil, jadi biasanya cukup sekali. Cek browser siap:

@@ -8,7 +8,7 @@ Skrip membaca Seller Centre lewat browser Chromium (Edge/Chrome) yang dibuka den
 
 ```powershell
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-Start-Process $edge -ArgumentList '--user-data-dir="<folder-project>\.edge-profiles\toko1"','--remote-debugging-port=9222','--no-first-run','https://seller.shopee.co.id/'
+Start-Process $edge -ArgumentList '--user-data-dir="<folder-project>\.edge-profiles\toko1"','--remote-debugging-port=9222','--disk-cache-size=104857600','--no-first-run','https://seller.shopee.co.id/'
 ```
 
 - User login sendiri di jendela itu (termasuk OTP/captcha). Login tersimpan di profil untuk run berikutnya.
