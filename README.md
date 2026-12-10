@@ -1,97 +1,99 @@
-# shopee-seller — skill Claude Code untuk penjual Shopee Indonesia
+**Language:** English · [Bahasa Indonesia](README.id.md)
 
-Skill [Claude Code](https://docs.claude.com/en/docs/claude-code) yang menjadikan Claude **konsultan pertumbuhan sekaligus operator Shopee Seller Centre**. Skill ini menganalisa toko dan produkmu, menghitung harga jual dari target untung bersih, menilai apakah sebuah promo atau kampanye masih menguntungkan, memantau kesehatan akun (Star, poin penalti, chat), dan membandingkan harga dengan pesaing.
+# shopee-seller — Claude Code skill for Shopee Indonesia sellers
 
-Fokusnya: **menambah penjualan dengan memakai fitur, promo, program, dan subsidi Shopee, tanpa menggerus margin atau membahayakan akun.**
+A [Claude Code](https://docs.claude.com/en/docs/claude-code) skill that turns Claude into a **growth consultant and Shopee Seller Centre operator**. The skill analyzes your shop and products, calculates selling prices from a net profit target, judges whether a promotion or campaign is still profitable, monitors account health (Star, penalty points, chat), and compares your prices with competitors.
 
-> Skill ini tidak berafiliasi dengan Shopee. Tarif dan aturan Shopee sering berubah; setiap angka di skill ini memakai tanggal dan sumber. Selalu verifikasi di Seller Centre sebelum keputusan yang menyangkut uang.
+Focus: **increase sales by using Shopee's features, promotions, programs, and subsidies, without eroding margin or putting the account at risk.**
 
----
-
-## Daftar isi
-
-1. [Apa yang bisa dilakukan](#apa-yang-bisa-dilakukan)
-2. [Cara kerja & keamanan](#cara-kerja--keamanan)
-3. [Kebutuhan](#kebutuhan)
-4. [Pemasangan](#pemasangan)
-5. [Menyiapkan browser](#menyiapkan-browser)
-6. [Mulai: analisa toko pertama](#mulai-analisa-toko-pertama)
-7. [Contoh perintah ke Claude](#contoh-perintah-ke-claude)
-8. [Skrip](#skrip)
-9. [Profil toko & target harga](#profil-toko--target-harga)
-10. [Rumus harga](#rumus-harga)
-11. [Basis pengetahuan](#basis-pengetahuan)
-12. [Struktur folder](#struktur-folder)
-13. [Memperbarui tarif](#memperbarui-tarif)
-14. [Banyak toko](#banyak-toko)
-15. [Masalah umum](#masalah-umum)
-16. [Keterbatasan](#keterbatasan)
-17. [Kontribusi](#kontribusi)
+> This skill is not affiliated with Shopee. Shopee's fees and rules change often; every figure in this skill carries a date and a source. Always verify in Seller Centre before any decision that involves money.
 
 ---
 
-## Apa yang bisa dilakukan
+## Table of contents
 
-| Area | Contoh |
+1. [What it can do](#what-it-can-do)
+2. [How it works & safety](#how-it-works--safety)
+3. [Requirements](#requirements)
+4. [Installation](#installation)
+5. [Setting up the browser](#setting-up-the-browser)
+6. [Getting started: first shop analysis](#getting-started-first-shop-analysis)
+7. [Example prompts to Claude](#example-prompts-to-claude)
+8. [Scripts](#scripts)
+9. [Shop profile & price targets](#shop-profile--price-targets)
+10. [Price formula](#price-formula)
+11. [Knowledge base](#knowledge-base)
+12. [Folder structure](#folder-structure)
+13. [Updating fees](#updating-fees)
+14. [Multiple shops](#multiple-shops)
+15. [Common problems](#common-problems)
+16. [Limitations](#limitations)
+17. [Contributing](#contributing)
+
+---
+
+## What it can do
+
+| Area | Examples |
 |---|---|
-| **Analisa toko** | Penjualan, pesanan, pembeli, pengunjung, dan konversi untuk 7 dan 30 hari; sumber penjualan (pencarian, live, video, affiliate, iklan); semua produk lengkap dengan stok, konversi, jumlah foto/video, dan masalah judul |
-| **Harga & margin** | Harga jual minimum dari target bersih per pcs; bersih per pcs dari harga sekarang; verdict **LANJUT / TAHAN / TOLAK** untuk diskon, voucher, dan harga kampanye |
-| **Biaya Shopee** | Admin per kategori, Gratis Ongkir XTRA grup A–H (ukuran biasa/khusus, termasuk batas Rp per pcs), Promo XTRA/XTRA+, Live/Video XTRA, biaya proses Rp1.250 per pesanan, PPh 22, insentif UMK 50% |
-| **Promo & kampanye** | Aturan dan cara menumpuk voucher, Paket Diskon, Kombo Hemat, Flash Sale Toko, Promo Ongkir, Koin; kampanye besar (tanggal kembar, payday), VIP, Patungan Biaya Voucher (Co-Fund), Serbu Rabu, Garansi Harga Terbaik, Nominasi Pintar, beserta tenggat nominasinya |
-| **Klasifikasi fitur** | ±150 fitur Seller Centre dilabeli GRATIS / DISKON-PENJUAL / POTONGAN-BIAYA-LAYANAN / SUBSIDI-SHOPEE / KOMISI / BERBAYAR / INFO |
-| **Iklan, affiliate, konten** | Jenis iklan, ROAS impas, risiko top up saldo, Iklan Eksternal, Affiliate (AMS), insentif Live & Video |
-| **Kesehatan akun** | Syarat Star/Star+/Mall, poin penalti, jadwal evaluasi mingguan, chat dibalas, masa kemas, banding |
-| **Listing & SEO** | Faktor ranking pencarian, aturan judul dan foto, Standar Produk Shopee (SSP), Optimasi AI |
-| **Pesaing** | Scan per kata kunci: harga per isi (bundel dinormalisasi), persentil harga, jenis toko, posisi listingmu |
-| **Strategi** | Urutan tuas (gratis → subsidi → komisi → berbayar), pohon diagnosa, rencana 72 jam / 7 / 30 / 90 hari, checklist kampanye H-30 s.d. H+7, playbook per kategori |
-| **Ritme kerja** | Jadwal pengingat dan laporan harian, mingguan, bulanan, per kampanye, dengan ambang HIJAU/KUNING/MERAH |
+| **Shop analysis** | Sales, orders, buyers, visitors, and conversion for 7 and 30 days; sales sources (search, live, video, affiliate, ads); every product with stock, conversion, photo/video count, and title issues |
+| **Price & margin** | Minimum selling price from a net target per pcs; net per pcs from the current price; a **LANJUT / TAHAN / TOLAK** verdict (go / hold / reject) for discounts, vouchers, and campaign prices |
+| **Shopee fees** | Admin fee per category, Gratis Ongkir XTRA (free-shipping program) groups A–H (regular/special size, including the Rp cap per pcs), Promo XTRA (fee-based promo program)/XTRA+, Live/Video XTRA, the Rp1.250 processing fee per order, PPh 22 (income tax withholding), the 50% UMK (micro/small business) incentive |
+| **Promotions & campaigns** | Rules and stacking for vouchers, Paket Diskon (bundle discount), Kombo Hemat (combo deal), Flash Sale Toko (shop flash sale), Promo Ongkir (shipping promo), Koin (Shopee coins); big campaigns (double dates, payday), VIP, Patungan Biaya Voucher (voucher cost sharing, Co-Fund), Serbu Rabu (Wednesday sale campaign), Garansi Harga Terbaik (best price guarantee), Nominasi Pintar (smart nomination), along with their nomination deadlines |
+| **Feature classification** | ~150 Seller Centre features labeled GRATIS / DISKON-PENJUAL / POTONGAN-BIAYA-LAYANAN / SUBSIDI-SHOPEE / KOMISI / BERBAYAR / INFO (free / seller discount / service-fee deduction / Shopee subsidy / commission / paid / info) |
+| **Ads, affiliate, content** | Ad types, break-even ROAS, balance top-up risk, Iklan Eksternal (external ads), Affiliate (AMS), Live & Video incentives |
+| **Account health** | Star/Star+/Mall requirements, penalty points, weekly evaluation schedule, chat response, handling time, appeals |
+| **Listing & SEO** | Search ranking factors, title and photo rules, Standar Produk Shopee (Shopee Product Standard, SSP), Optimasi AI (AI optimization) |
+| **Competitors** | Per-keyword scan: price per unit (bundles normalized), price percentiles, shop type, your listing's position |
+| **Strategy** | Lever order (free → subsidy → commission → paid), diagnosis tree, 72-hour / 7 / 30 / 90-day plans, campaign checklist from D-30 to D+7, per-category playbooks |
+| **Work rhythm** | Reminder and report schedule (daily, weekly, monthly, per campaign) with HIJAU/KUNING/MERAH (green/yellow/red) thresholds |
 
-## Cara kerja & keamanan
+## How it works & safety
 
-- Skrip membaca Seller Centre **lewat browser yang sudah kamu login-kan** (Edge/Chrome dengan Chrome DevTools Protocol). Skill tidak menyimpan password dan tidak memakai API resmi berbayar.
-- **Baca-saja.** `scripts/cdp.js` menolak endpoint yang tampak seperti aksi tulis (create/update/delete/submit/register/top up, dst.). Perubahan di toko, misalnya harga, voucher, daftar kampanye, atau broadcast, dilakukan olehmu. Claude hanya boleh melakukannya di UI **setelah kamu menyetujui aksi itu secara spesifik**.
-- **Tidak pernah** mengisi password, OTP, captcha, atau data bank. Kalau muncul halaman login atau captcha, skill berhenti dan memintamu menyelesaikannya.
-- **Dicocokkan dengan shop_id**, bukan nama toko, supaya tidak tertukar antar toko.
-- **Data toko tidak pernah masuk ke folder skill.** Profil, target untung, snapshot, dan laporan disimpan di `./shopee-data/` di folder kerjamu.
+- Scripts read Seller Centre **through a browser you have already logged in** (Edge/Chrome with the Chrome DevTools Protocol). The skill does not store passwords and does not use any paid official API.
+- **Read-only.** `scripts/cdp.js` rejects endpoints that look like write actions (create/update/delete/submit/register/top up, etc.). Changes to the shop, such as prices, vouchers, campaign registration, or broadcasts, are made by you. Claude may only make them in the UI **after you approve that specific action**.
+- **Never** fills in passwords, OTPs, captchas, or bank details. If a login or captcha page appears, the skill stops and asks you to complete it.
+- **Matched by shop_id**, not shop name, so shops are not mixed up.
+- **Shop data never goes into the skill folder.** Profiles, profit targets, snapshots, and reports are stored in `./shopee-data/` in your working folder.
 
-## Kebutuhan
+## Requirements
 
 - [Claude Code](https://docs.claude.com/en/docs/claude-code)
-- Node.js **≥ 22** (memakai `fetch` dan `WebSocket` bawaan; tidak perlu `npm install`)
-- Microsoft Edge atau Google Chrome
-- Akun Shopee Seller Indonesia (seller.shopee.co.id)
+- Node.js **≥ 22** (uses the built-in `fetch` and `WebSocket`; no `npm install` needed)
+- Microsoft Edge or Google Chrome
+- A Shopee Seller Indonesia account (seller.shopee.co.id)
 
-## Pemasangan
+## Installation
 
-Per project (disarankan; data tersimpan di project itu):
+Per project (recommended; data is stored in that project):
 
 ```bash
 cd <folder-project-kamu>
 git clone https://github.com/mochalvi/shopee-seller .claude/skills/shopee-seller
 ```
 
-Atau global, untuk semua project:
+Or globally, for all projects:
 
 ```bash
 git clone https://github.com/mochalvi/shopee-seller ~/.claude/skills/shopee-seller
 ```
 
-Tambahkan ke `.gitignore` project kamu:
+Add to your project's `.gitignore`:
 
 ```
 shopee-data/
 .edge-profiles/
 ```
 
-Cek pemasangan:
+Check the installation:
 
 ```bash
 node --test .claude/skills/shopee-seller/scripts/test.js
 ```
 
-## Menyiapkan browser
+## Setting up the browser
 
-Buka browser dengan profil khusus dan port debugging. Satu toko = satu profil = satu port.
+Open the browser with a dedicated profile and a debugging port. One shop = one profile = one port.
 
 Windows (PowerShell):
 
@@ -106,73 +108,75 @@ macOS:
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$HOME/.shopee-profiles/toko1" --remote-debugging-port=9222 https://seller.shopee.co.id/
 ```
 
-Login di jendela itu (termasuk OTP/captcha). Login tersimpan di profil, jadi biasanya cukup sekali. Cek browser siap:
+Log in in that window (including OTP/captcha). The login is saved in the profile, so usually once is enough. Check that the browser is ready:
 
 ```bash
 curl http://127.0.0.1:9222/json/version
 ```
 
-> Port debugging memberi akses penuh ke browser itu. Pakai profil khusus Shopee dan jangan buka port ke jaringan.
+> The debugging port gives full access to that browser. Use a Shopee-only profile and do not expose the port to the network.
 
-## Mulai: analisa toko pertama
+## Getting started: first shop analysis
 
-Di Claude Code, cukup minta:
+In Claude Code, just ask:
 
-> *analisa toko Shopee saya, browser di port 9222*
+> *analyze my Shopee shop, browser on port 9222*
 
-Skill selalu memulai dengan **analisa toko** (aturan 0 di `SKILL.md`). Langkahnya:
+The skill always starts with a **shop analysis** (rule 0 in `SKILL.md`). Steps:
 
-1. `analisa-toko.js` membaca toko dan menulis `shopee-data/<shop_id>/profil.json`, snapshot, dan laporan.
-2. Claude menanyakan **target bersih per pcs** (HPP + untung) dan min. beli untuk produk utama, lalu menyimpannya di `profil.json`.
-3. Claude menyampaikan status toko, temuan MERAH (tenggat hari ini, risiko penalti/Star, stok 0, harga di bawah target), 3 peluang tercepat, posisi terhadap pesaing, dan pertanyaan yang perlu kamu jawab.
+1. `analisa-toko.js` reads the shop and writes `shopee-data/<shop_id>/profil.json`, a snapshot, and a report.
+2. Claude asks for the **net target per pcs** (COGS + profit) and the minimum purchase quantity for the main products, then saves them in `profil.json`.
+3. Claude reports the shop status, MERAH (red) findings (deadlines today, penalty/Star risk, zero stock, prices below target), the 3 quickest opportunities, the position against competitors, and questions you need to answer.
 
-Detail: [references/00-onboarding.md](references/00-onboarding.md).
+Details: [references/00-onboarding.md](references/00-onboarding.md).
 
-## Contoh perintah ke Claude
+## Example prompts to Claude
 
-- "Berapa harga jual minyak 2 liter supaya bersih Rp44.500?"
-- "Kalau saya ikut voucher 5% di 12.12, masih untung?"
-- "Fitur apa saja yang gratis untuk menaikkan penjualan?"
-- "Kenapa pengunjung turun minggu ini?"
-- "Cek pesaing untuk 'susu UHT 189ml' dan 'mi instan goreng isi 5'."
-- "Apa yang harus saya kerjakan sebelum 1.1?"
-- "Status Star saya aman?"
-- "Buatkan rencana 30 hari tanpa anggaran iklan."
+Claude replies in the language you write in (for example English or Indonesian).
 
-## Skrip
+- "What selling price for 2-liter cooking oil gives me a net of Rp44.500?"
+- "If I join the 5% voucher in 12.12, am I still profitable?"
+- "Which features are free to use for increasing sales?"
+- "Why did visitors drop this week?"
+- "Check competitors for 'susu UHT 189ml' and 'mi instan goreng isi 5'."
+- "What should I do before 1.1?"
+- "Is my Star status safe?"
+- "Make a 30-day plan with no ad budget."
 
-Jalankan dari folder project. `S=.claude/skills/shopee-seller`.
+## Scripts
 
-### `analisa-toko.js` — analisa toko (tugas pertama dan rutin)
+Run from the project folder. `S=.claude/skills/shopee-seller`.
+
+### `analisa-toko.js` — shop analysis (first and routine task)
 
 ```bash
 node $S/scripts/analisa-toko.js --port 9222 [--shop <shop_id>]
 ```
 
-Mengambil:
+Collects:
 
-- identitas toko
-- kesehatan akun (poin penalti, chat dibalas, rating, masa kemas, status Star)
-- tren 30 hari dan 7 vs 7 hari sebelumnya
-- sumber penjualan
-- semua produk dan variasi, beserta kategori, stok, ukuran khusus, foto/video, dan performa 30 hari
-- program aktif (GOX, Promo XTRA, dll.)
-- promo toko yang aktif
-- saldo iklan
-- pesanan perlu dikirim
-- tenggat nominasi kampanye
+- shop identity
+- account health (penalty points, chat response, rating, handling time, Star status)
+- 30-day trend and 7 days vs the previous 7 days
+- sales sources
+- all products and variations, with category, stock, special size, photos/video, and 30-day performance
+- active programs (GOX, Promo XTRA, etc.)
+- active shop promotions
+- ad balance
+- orders to ship
+- campaign nomination deadlines
 
-Lalu menulis:
+Then writes:
 
-| File | Isi |
+| File | Contents |
 |---|---|
-| `shopee-data/<id>/laporan/analisa-<tanggal>.md` | Laporan dengan temuan MERAH/KUNING |
-| `shopee-data/<id>/profil.json` | Profil toko + produk. Isian `target`/`qty` milikmu tidak ditimpa |
-| `shopee-data/<id>/snapshots/<tanggal>.json` | Data mentah untuk perbandingan |
+| `shopee-data/<id>/laporan/analisa-<tanggal>.md` | Report with MERAH/KUNING (red/yellow) findings |
+| `shopee-data/<id>/profil.json` | Shop profile + products. Your `target`/`qty` values are not overwritten |
+| `shopee-data/<id>/snapshots/<tanggal>.json` | Raw data for comparison |
 
-Data Business Insights baru lengkap setelah ±09:00 WIB.
+Business Insights data is only complete after about 09:00 WIB (Western Indonesia Time).
 
-### `harga.js` — kalkulator harga & verdict promo (offline)
+### `harga.js` — price calculator & promo verdict (offline)
 
 ```bash
 # harga dari target
@@ -185,31 +189,33 @@ node $S/scripts/harga.js --admin 9 --gox-grup F --ukuran khusus --gox --qty 1 --
 node $S/scripts/harga.js --profil shopee-data/<id>/profil.json
 ```
 
-| Opsi | Arti |
+(The comments in the block above say, in order: price from target; net from price + discount/voucher -> verdict; special size, manual admin percentage; all products in the profile.)
+
+| Option | Meaning |
 |---|---|
-| `--kategori "A > B > C"` atau `--admin <persen>` | Persen admin (kategori dipetakan lewat `data/tarif.json`) |
-| `--gox`, `--gox-grup A..H`, `--ukuran biasa\|khusus` | Gratis Ongkir XTRA |
-| `--promo-xtra` / `--promo-xtra-plus` | Program Promo XTRA |
-| `--kanal live\|video` | Pesanan dari Live/Video XTRA |
-| `--pph22`, `--umk`, `--iklan-gox`, `--mall` | PPh 22 0,5%; admin 50% UMK; tarif GOX pengguna iklan; biaya pembayaran Mall |
-| `--qty`, `--target`, `--harga` | Min. beli per pesanan, target bersih per pcs, harga jual |
-| `--diskon <Rp/pcs>` / `--diskon-pct <persen>` / `--voucher <Rp/pesanan>` | Potongan yang ditanggung penjual |
-| `--toleransi <persen>` | Batas TAHAN (default 5%) |
-| `--json` | Keluaran JSON (mode profil) |
+| `--kategori "A > B > C"` or `--admin <persen>` | Admin fee percentage (the category is mapped via `data/tarif.json`) |
+| `--gox`, `--gox-grup A..H`, `--ukuran biasa\|khusus` | Gratis Ongkir XTRA (`biasa` = regular size, `khusus` = special size) |
+| `--promo-xtra` / `--promo-xtra-plus` | Promo XTRA program |
+| `--kanal live\|video` | Order from Live/Video XTRA |
+| `--pph22`, `--umk`, `--iklan-gox`, `--mall` | PPh 22 0,5%; 50% admin fee for UMK; GOX rate for ad users; Mall payment fee |
+| `--qty`, `--target`, `--harga` | Minimum purchase per order, net target per pcs, selling price |
+| `--diskon <Rp/pcs>` / `--diskon-pct <persen>` / `--voucher <Rp/pesanan>` | Deductions paid by the seller (discount per pcs, discount percent, voucher per order) |
+| `--toleransi <persen>` | TAHAN threshold (default 5%) |
+| `--json` | JSON output (profile mode) |
 
-Verdict: **LANJUT** jika bersih ≥ target · **TAHAN** jika di bawah target tapi masih dalam toleransi (kamu yang memutuskan) · **TOLAK** jika lebih buruk dari itu.
+Verdict: **LANJUT** (go) if net ≥ target · **TAHAN** (hold) if below target but still within tolerance (you decide) · **TOLAK** (reject) if worse than that.
 
-### `pesaing.js` — scan pesaing
+### `pesaing.js` — competitor scan
 
 ```bash
 node $S/scripts/pesaing.js --port 9222 --keywords "minyak goreng 2 liter;susu uht 189ml" [--sort sales|relevancy] [--harga-kita 57799]
 ```
 
-Skrip membuka halaman pencarian pembeli di tab baru dan mencatat ±60 listing per kata kunci: toko, jenis toko (Official/Star+/Star/reguler), harga, isi kemasan dan harga per isi, terjual per bulan, rating, lokasi, label, serta apakah itu listingmu. Hasilnya ditambahkan ke `shopee-data/<id>/pesaing/<tanggal>.csv`, disertai ringkasan persentil. Beri jeda dan jangan scan terlalu banyak kata kunci sekaligus. Kalau muncul captcha, skrip berhenti.
+The script opens the buyer search page in a new tab and records about 60 listings per keyword: shop, shop type (Official/Star+/Star/regular), price, package contents and price per unit, monthly units sold, rating, location, labels, and whether it is your listing. Results are appended to `shopee-data/<id>/pesaing/<tanggal>.csv`, along with a percentile summary. `--harga-kita` is your own price for comparison. Pause between runs and do not scan too many keywords at once. If a captcha appears, the script stops.
 
-### `cdp.js` — pustaka
+### `cdp.js` — library
 
-Dipakai oleh skrip lain dan bisa juga untuk skrip ad-hoc:
+Used by the other scripts and also usable for ad-hoc scripts:
 
 ```js
 const c = require('./.claude/skills/shopee-seller/scripts/cdp');
@@ -221,7 +227,9 @@ c.main(async () => {
 });
 ```
 
-`api()` menambahkan `SPC_CDS` dari cookie, mendukung POST untuk endpoint baca, dan menolak endpoint tulis. Daftar endpoint ada di [references/api-endpoints.md](references/api-endpoints.md). Endpoint ini internal dan tidak resmi, jadi bisa berubah sewaktu-waktu.
+(Code comments: `seller()` returns the logged-in Seller Centre tab; `guard()` rejects if the shop_id differs.)
+
+`api()` adds `SPC_CDS` from the cookie, supports POST for read endpoints, and rejects write endpoints. The list of endpoints is in [references/api-endpoints.md](references/api-endpoints.md). These endpoints are internal and unofficial, so they can change at any time.
 
 ### `test.js`
 
@@ -229,13 +237,13 @@ c.main(async () => {
 node --test $S/scripts/test.js
 ```
 
-### Exit code
+### Exit codes
 
-`0` OK · `1` error · `2` ada temuan/verdict yang perlu perhatian · `3` browser/sesi/captcha · `4` shop_id tidak cocok · `6` endpoint tulis ditolak.
+`0` OK · `1` error · `2` there are findings/verdicts that need attention · `3` browser/session/captcha · `4` shop_id mismatch · `6` write endpoint rejected.
 
-## Profil toko & target harga
+## Shop profile & price targets
 
-`shopee-data/<shop_id>/profil.json` (contoh disingkat):
+`shopee-data/<shop_id>/profil.json` (shortened example):
 
 ```json
 {
@@ -251,12 +259,12 @@ node --test $S/scripts/test.js
 }
 ```
 
-- `target` = **uang bersih per pcs** yang ingin kamu terima (HPP + untung). Kamu yang mengisi.
-- `qty` = min. beli per pesanan. Biaya proses Rp1.250 dibagi ke qty ini.
-- `admin`/`gox_grup` hanya perlu diisi bila kategori belum dipetakan di `data/tarif.json`.
-- `program.pph22` diisi `true` bila PPh 22 masih dipungut (belum upload Surat Pernyataan Omzet).
+- `target` = the **net amount per pcs** you want to receive (COGS + profit). You fill this in.
+- `qty` = minimum purchase per order. The Rp1.250 processing fee is divided across this qty.
+- `admin`/`gox_grup` only need to be filled in if the category is not yet mapped in `data/tarif.json`.
+- Set `program.pph22` to `true` if PPh 22 is still being withheld (the Surat Pernyataan Omzet, the turnover statement letter, has not been uploaded).
 
-## Rumus harga
+## Price formula
 
 ```
 Σ%        = admin% + GOX% + Promo XTRA% (+ program lain)
@@ -264,31 +272,35 @@ harga/pcs = ceil_100( (target_bersih + 1.250 / qty) / (1 − Σ%) ) − 1      �
 bersih    = (harga − diskon − voucher/qty) − Σ biaya% (dengan batas Rp per pcs) − 1.250/qty
 ```
 
-Biaya dihitung dari harga **setelah** diskon/voucher yang ditanggung penjual. GOX dan Promo XTRA punya batas Rp per pcs, jadi skrip mencari harga terendah secara bertahap, bukan hanya memakai rumus tertutup. Penjelasan lengkap dan contoh ada di [references/biaya.md](references/biaya.md).
+Glossary for the block above: `program lain` = other programs; `harga` = price; `target_bersih` / `bersih` = net target / net; `berakhiran ...99` = ends in ...99; `diskon` = discount; `biaya` = fees; `dengan batas Rp per pcs` = with the Rp cap per pcs. `ceil_100` rounds up to the next multiple of 100.
 
-## Basis pengetahuan
+Fees are calculated on the price **after** the discount/voucher paid by the seller. GOX and Promo XTRA have an Rp cap per pcs, so the script searches for the lowest price step by step instead of relying only on the closed-form formula. Full explanation and examples are in [references/biaya.md](references/biaya.md).
 
-| File | Isi |
+## Knowledge base
+
+The reference files are written in Indonesian.
+
+| File | Contents |
 |---|---|
-| [00-onboarding.md](references/00-onboarding.md) | Langkah analisa pertama |
-| [klasifikasi-fitur.md](references/klasifikasi-fitur.md) | ±150 fitur Seller Centre: label biaya, siapa yang bayar, kegunaan |
-| [biaya.md](references/biaya.md) | Semua komponen biaya, rumus harga, contoh |
-| [alat-promo.md](references/alat-promo.md) | Alat promo self-serve, aturan tumpuk, jebakan margin |
-| [kampanye-subsidi.md](references/kampanye-subsidi.md) | Kampanye besar, VIP, Co-Fund, Serbu Rabu, Garansi Harga Terbaik, UMK, kalender |
-| [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md) | Iklan, ROAS impas, affiliate, live & video |
-| [kesehatan-akun.md](references/kesehatan-akun.md) | Star/Star+/Mall, penalti, metrik, banding |
-| [seo-listing.md](references/seo-listing.md) | Ranking pencarian, judul, foto, SSP, Optimasi AI |
-| [operasional.md](references/operasional.md) | Pengemasan, cut-off, pickup, retur, stok |
-| [strategi.md](references/strategi.md) | Kerangka konsultasi & rencana 72 jam/7/30/90 hari |
-| [kategori.md](references/kategori.md) | Playbook per kategori |
-| [analisa-pesaing.md](references/analisa-pesaing.md) | Metode analisa pesaing |
-| [ritme-kerja.md](references/ritme-kerja.md) | Pengingat & laporan berkala |
-| [api-endpoints.md](references/api-endpoints.md) | Registri endpoint Seller Centre |
-| [sumber.md](references/sumber.md) | ±120 artikel Edukasi Penjual Shopee + cara memperbarui |
+| [00-onboarding.md](references/00-onboarding.md) | First analysis steps |
+| [klasifikasi-fitur.md](references/klasifikasi-fitur.md) | ~150 Seller Centre features: fee label, who pays, purpose |
+| [biaya.md](references/biaya.md) | All fee components, price formula, examples |
+| [alat-promo.md](references/alat-promo.md) | Self-serve promo tools, stacking rules, margin traps |
+| [kampanye-subsidi.md](references/kampanye-subsidi.md) | Big campaigns, VIP, Co-Fund, Serbu Rabu, Garansi Harga Terbaik, UMK, calendar |
+| [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md) | Ads, break-even ROAS, affiliate, live & video |
+| [kesehatan-akun.md](references/kesehatan-akun.md) | Star/Star+/Mall, penalties, metrics, appeals |
+| [seo-listing.md](references/seo-listing.md) | Search ranking, titles, photos, SSP, Optimasi AI |
+| [operasional.md](references/operasional.md) | Packing, cut-off, pickup, returns, stock |
+| [strategi.md](references/strategi.md) | Consulting framework & 72-hour/7/30/90-day plans |
+| [kategori.md](references/kategori.md) | Per-category playbooks |
+| [analisa-pesaing.md](references/analisa-pesaing.md) | Competitor analysis method |
+| [ritme-kerja.md](references/ritme-kerja.md) | Recurring reminders & reports |
+| [api-endpoints.md](references/api-endpoints.md) | Seller Centre endpoint registry |
+| [sumber.md](references/sumber.md) | ~120 Shopee Edukasi Penjual (seller education) articles + how to update |
 
-Setiap fakta mencantumkan sumber (nomor artikel edu Shopee) dan tanggal. Tanda **[cek]** berarti fakta itu belum terverifikasi atau sumbernya bertentangan.
+Every fact lists its source (Shopee edu article number) and date. The **[cek]** (check) mark means the fact is not yet verified or its sources conflict.
 
-## Struktur folder
+## Folder structure
 
 ```
 shopee-seller/
@@ -305,7 +317,9 @@ shopee-seller/
    └─ test.js
 ```
 
-Data runtime (di luar skill):
+(Annotations above: `SKILL.md` = main instructions for Claude; `data/tarif.json` = fee rates used by the scripts; `references/` = knowledge base (15 files); `fees.js` = fee engine (pure functions); `cdp.js` = read-only browser access. `README.id.md` is the Indonesian version of this README.)
+
+Runtime data (outside the skill):
 
 ```
 <project>/shopee-data/<shop_id>/
@@ -315,44 +329,44 @@ Data runtime (di luar skill):
 └─ pesaing/<tanggal>.csv
 ```
 
-Lokasinya bisa diubah dengan env `SHOPEE_DATA_DIR`.
+(`<tanggal>` = date.) The location can be changed with the `SHOPEE_DATA_DIR` env variable.
 
-## Memperbarui tarif
+## Updating fees
 
-Saat Shopee mengubah tarif:
+When Shopee changes its fees:
 
-1. Buka artikel di [references/sumber.md](references/sumber.md) (ringkasan biaya, admin per kategori, GOX, Promo XTRA).
-2. Ubah `data/tarif.json` (persen, `cap`, `as_of`, `sumber`) dan [references/biaya.md](references/biaya.md).
-3. Jalankan `node --test scripts/test.js` dan sesuaikan test bila angka acuannya berubah.
+1. Open the articles in [references/sumber.md](references/sumber.md) (fee summary, admin fee per category, GOX, Promo XTRA).
+2. Update `data/tarif.json` (percentage, `cap`, `as_of`, `sumber`) and [references/biaya.md](references/biaya.md).
+3. Run `node --test scripts/test.js` and adjust the tests if their reference figures changed.
 
-Kategori di luar Makanan & Minuman belum dipetakan di `tarif.json`. Isi `admin`/`gox_grup` di profil, atau tambahkan baris `admin_kategori` (pola regex nama kategori Shopee).
+Categories outside Makanan & Minuman (Food & Beverages) are not yet mapped in `tarif.json`. Fill in `admin`/`gox_grup` in the profile, or add an `admin_kategori` row (a regex pattern for the Shopee category name).
 
-## Banyak toko
+## Multiple shops
 
-- Satu profil browser dan satu port per toko (mis. 9222, 9223).
-- Selalu jalankan dengan `--shop <shop_id>`; skrip berhenti dengan exit 4 bila yang login adalah toko lain.
-- Data tiap toko terpisah di `shopee-data/<shop_id>/`.
-- [references/strategi.md](references/strategi.md) memuat aturan anti-kanibalisasi untuk dua toko milik pemilik yang sama.
+- One browser profile and one port per shop (e.g. 9222, 9223).
+- Always run with `--shop <shop_id>`; the script stops with exit 4 if a different shop is logged in.
+- Each shop's data is kept separate in `shopee-data/<shop_id>/`.
+- [references/strategi.md](references/strategi.md) contains anti-cannibalization rules for two shops owned by the same owner.
 
-## Masalah umum
+## Common problems
 
-| Gejala | Penyebab / solusi |
+| Symptom | Cause / fix |
 |---|---|
-| `Browser tidak jalan di port ...` | Browser belum dibuka dengan `--remote-debugging-port`, atau sudah tertutup |
-| `Sesi habis` / exit 3 | Login ulang di jendela browser itu |
-| `code 60001` / data penjualan kosong | Business Insights belum siap; jalankan setelah ±09:00 WIB |
-| `403 csrf` | Cookie `SPC_CDS` tidak ada (belum login) |
-| `Persen admin tidak diketahui` | Kategori belum dipetakan; isi `admin` dan `gox_grup` di profil |
-| Scan pesaing 0 item | Captcha atau halaman login di shopee.co.id; selesaikan di browser, lalu ulangi |
+| `Browser tidak jalan di port ...` (browser not running on port ...) | The browser was not opened with `--remote-debugging-port`, or it has been closed |
+| `Sesi habis` (session expired) / exit 3 | Log in again in that browser window |
+| `code 60001` / empty sales data | Business Insights is not ready yet; run after about 09:00 WIB |
+| `403 csrf` | The `SPC_CDS` cookie is missing (not logged in) |
+| `Persen admin tidak diketahui` (admin percentage unknown) | The category is not mapped; fill in `admin` and `gox_grup` in the profile |
+| Competitor scan returns 0 items | Captcha or login page on shopee.co.id; resolve it in the browser, then retry |
 
-## Keterbatasan
+## Limitations
 
-- Endpoint Seller Centre internal dan tidak resmi; bisa berubah tanpa pemberitahuan.
-- Isi kemasan di scan pesaing ditebak dari judul (`isi N`, `xN`, `N pcs`), jadi cek manual sebelum memutuskan harga.
-- Biaya kemasan tambahan, ongkir yang ditanggung penjual, dan biaya iklan belum masuk ke verdict harga.
-- Pemetaan admin per kategori baru mencakup Makanan & Minuman.
-- Hanya Shopee Indonesia.
+- Seller Centre endpoints are internal and unofficial; they can change without notice.
+- Package contents in the competitor scan are guessed from the title (`isi N`, `xN`, `N pcs`), so check manually before deciding on a price.
+- Extra packaging costs, shipping paid by the seller, and ad costs are not yet included in the price verdict.
+- The per-category admin fee mapping currently covers only Makanan & Minuman.
+- Shopee Indonesia only.
 
-## Kontribusi
+## Contributing
 
-Perbaikan tarif, pemetaan kategori baru, endpoint, dan koreksi fakta sangat diterima. Sertakan sumber (URL artikel edu Shopee + tanggal) dan jalankan `node --test scripts/test.js`. **Jangan pernah** menyertakan data toko, cookie, shop_id, atau HPP di commit.
+Fee corrections, new category mappings, endpoints, and fact corrections are welcome. Include the source (Shopee edu article URL + date) and run `node --test scripts/test.js`. **Never** include shop data, cookies, shop_id values, or COGS in a commit.
