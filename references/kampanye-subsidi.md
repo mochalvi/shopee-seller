@@ -72,6 +72,7 @@ Aturan turunan:
 - Atur sekali "Harga Promo Terbaik" per produk → otomatis dinominasikan ke **semua** sesi Promo Produk & Voucher yang cocok; stok per sesi otomatis "Tak Terbatas"; produk baru dinominasikan H+1. Gratis (harga dari penjual). Klaim "+2,5× kunjungan" (klaim Shopee).
 - **Risiko**: bila kolom Harga Promo Terbaik kosong/terlalu rendah, harga bisa turun sampai floor sistem → bersih jauh di bawah target. Membuka halaman memunculkan modal kontrak S&K (jangan disetujui tanpa user).
 - Aturan: Harga Promo Terbaik **≥ harga minimum** (rumus target bersih) untuk setiap SKU; keluarkan SKU yang ruang diskonnya 0 atau kategori terlarang promo (susu formula bayi). Cek floor di setiap brief harian.
+- Fakta UI (dicek 10-12-2026): kolom terisi otomatis dengan `p0_floor_price`, dan isian **harus ≤ `p0_hard_check_price`** ("Harga promo harus <=RpX"; X biasanya ±72–78% harga sekarang). Jadi Harga Promo Terbaik tidak bisa disamakan dengan harga jual. Hitung bersih pada X dengan `harga.js --harga X`; bila < target, **nonaktifkan** baris itu. Toggle nonaktif + Konfirmasi = produk **dikeluarkan** dari program (daftar jadi 0). Menyimpan wajib mencentang S&K (minta izin user). API baca: POST `get_auto_nomination_list` (`p0_floor_price`, `p0_hard_check_price` ×1e5).
 
 ### 3.2 Garansi Harga Terbaik / GHT (edu 20110, 27-07-2026)
 - Gratis. Produk dengan harga terbaik se-Shopee per produk standar (CSPU) dapat label, halaman GHT, dan kadang **Dukungan Tambahan** (voucher/subsidi Shopee selama kuota).
