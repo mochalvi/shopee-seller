@@ -16,17 +16,17 @@ test('kategori: level terdalam menang', () => {
 });
 
 test('harga dari target (rumus ceil_100 - 1)', () => {
-  // susu UHT min 2, target 10.300: (10.300 + 625) / 0,7775 = 14.051 -> 14.099
-  assert.equal(f.hargaUntuk({ target: 10300, qty: 2, komp: star('Makanan & Minuman > Susu UHT') }), 14099);
-  // tanpa Promo XTRA: / 0,8225 -> 13.299
-  assert.equal(f.hargaUntuk({ target: 10300, qty: 2, komp: f.komponen({ kategori: 'Makanan & Minuman > Susu UHT', gox: true }) }), 13299);
+  // susu UHT min 2, target 10.000: (10.000 + 625) / 0,7775 = 13.666 -> 13.699
+  assert.equal(f.hargaUntuk({ target: 10000, qty: 2, komp: star('Makanan & Minuman > Susu UHT') }), 13699);
+  // tanpa Promo XTRA: / 0,8225 -> 12.999
+  assert.equal(f.hargaUntuk({ target: 10000, qty: 2, komp: f.komponen({ kategori: 'Makanan & Minuman > Susu UHT', gox: true }) }), 12999);
   // minyak 1 karton ukuran khusus: 6,75 + 11,5 + 4,5
-  assert.equal(f.hargaUntuk({ target: 264000, qty: 1, komp: star('Makanan & Minuman > Minyak', { ukuran: 'khusus' }) }), 343399);
+  assert.equal(f.hargaUntuk({ target: 250000, qty: 1, komp: star('Makanan & Minuman > Minyak', { ukuran: 'khusus' }) }), 325299);
 });
 
 test('hitung bersih + cap per pcs', () => {
-  const h = f.hitung({ harga: 14099, qty: 2, komp: star('Makanan & Minuman > Susu UHT') });
-  assert.ok(h.bersih >= 10300 && h.bersih < 10400, String(h.bersih));
+  const h = f.hitung({ harga: 13699, qty: 2, komp: star('Makanan & Minuman > Susu UHT') });
+  assert.ok(h.bersih >= 10000 && h.bersih < 10100, String(h.bersih));
   // harga tinggi: GOX (cap 60.000) dan Promo XTRA (cap 60.000) terpotong cap
   const mahal = f.hitung({ harga: 2000000, komp: star('Makanan & Minuman > Minyak') });
   assert.equal(mahal.biaya.find(b => b.nama.startsWith('GOX')).rp, 60000);
@@ -37,9 +37,9 @@ test('hitung bersih + cap per pcs', () => {
 });
 
 test('verdict', () => {
-  assert.equal(f.verdict(10300, 10300), 'LANJUT');
-  assert.equal(f.verdict(10000, 10300), 'TAHAN');
-  assert.equal(f.verdict(9000, 10300), 'TOLAK');
+  assert.equal(f.verdict(10000, 10000), 'LANJUT');
+  assert.equal(f.verdict(9700, 10000), 'TAHAN');
+  assert.equal(f.verdict(9000, 10000), 'TOLAK');
 });
 
 test('cdp menolak endpoint tulis', () => {

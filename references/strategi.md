@@ -63,6 +63,33 @@ Mulai dari gejala, periksa berurutan, berhenti di penyebab pertama yang terbukti
 
 Konversi rata-rata Shopee ±2%, toko top ≥10% (edu 17561/17716, 2023).
 
+### 2.1 Pohon diagnosa "Penjualan / trafik turun" (lengkap, dengan sumber data)
+
+Semua langkah baca-saja (endpoint di `api-endpoints.md`). Data Business Insights siap ±09:00 WIB. Kerjakan urut; catat angka sebelum vs sesudah untuk tiap langkah.
+
+| # | Pertanyaan | Sumber data | Tanda penyebab |
+|---|---|---|---|
+| 1 | Kapan mulai turun, seberapa dalam? | `key-metrics` harian `period=past30days` (pengunjung toko, PV, pesanan dibuat/dibayar per hari) | Titik patah tanggal X; turun bertahap = pesaing/umur listing, turun tajam = harga/tarif/stok/promo berakhir |
+| 2 | Produk mana yang turun? | `product/performance` `past7days` vs `past30days` (pengunjung, impresi, klik dari pencarian, CTR, pesanan) — bandingkan rata-rata harian | 1–2 SKU menyumbang sebagian besar penurunan → fokus di situ |
+| 3 | Masalah tampil atau masalah klik? | Impresi turun = ranking/visibilitas; impresi tetap tapi CTR turun = harga/foto/badge kalah; klik tetap tapi pesanan turun = konversi (harga akhir, ulasan, estimasi tiba) | Arahkan ke langkah 4–8 |
+| 4 | Harga satuan berubah? | Detail pesanan historis: `order_price` vs `price_before_discount` per item; awalan `order_sn` = **YYMMDD** (tanggal pesanan) → susun ledger harga harian | Kenaikan harga bertepatan titik patah |
+| 5 | Promo berakhir/berubah? | `POST /api/marketing/v3/public/discount/list/` body `{discount_type, time_status, offset, limit}` (berjalan/akan datang/berakhir), paket & kombo, voucher, nominasi sesi | Diskon/paket/sesi kampanye berakhir di tanggal patah |
+| 6 | Listing menua? | `create_time` produk (`search_product_list` / `get_product_info`) | > ±90 hari: dorongan "produk baru" hilang [cek] → trafik organik turun bertahap |
+| 7 | Tarif/program berubah? | `data/tarif.json`, Pengelolaan Program Saya, edu biaya | Kenaikan tarif → harga dinaikkan → posisi harga kalah; atau program (Promo XTRA/GOX) berhenti → badge/voucher hilang |
+| 8 | Pesaing bergerak? | `pesaing.js` (harga per unit, persentil, jenis toko, peringkat) dibanding run sebelumnya | Pesaing turun harga, pesaing Mall baru, kita turun peringkat |
+| 9 | Akun/stok/iklan? | Kesehatan akun, stok 0, produk diturunkan, saldo iklan, traffic-sources | Lihat tabel §2 baris "Trafik (UV) turun" |
+
+**Elastisitas komoditas:** produk komoditas (mi instan, minyak, gula, popok, pulsa, dsb.) sangat sensitif harga. Kenaikan kecil Rp100–400/pcs pernah memotong trafik > 60% karena pembeli membandingkan harga per unit dan algoritme menurunkan CTR/konversi. Untuk komoditas, cek langkah 4 dan 8 lebih dulu.
+
+**Langkah pemulihan (urut tuas, berhenti setelah penyebab tertangani):**
+1. **Harga vs pesaing**: hitung harga per unit setelah voucher; bila di atas median komoditas → turunkan ke ≥ harga minimum (`harga.js`), atau pertahankan harga satuan dan menangkan lewat qty (langkah 3). Jangan di bawah target bersih.
+2. **Listing**: judul (kata kunci 20 karakter awal), foto 9 slot 1:1, video, atribut lengkap, SSP (`seo-listing.md`). Listing tua: segarkan foto/video & judul; jangan hapus-buat ulang tanpa menimbang hilangnya ulasan.
+3. **Grosir/paket/min. beli**: grosir bertingkat 5/10/20 (`alat-promo.md` §3.4), Paket Diskon, Kombo; harga per unit turun tanpa korban bersih.
+4. **Kampanye bersubsidi**: Serbu Rabu, VIP, Co-Fund, GHT, Nominasi Pintar dengan batas harga aman (`kampanye-subsidi.md`).
+5. **Iklan** hanya bila ada anggaran: SKU dengan ROAS_BEP terhitung, modal kecil, evaluasi setelah fase belajar 7 hari (`iklan-affiliate-konten.md`). Tanpa anggaran → lewati, fokus 1–4 & 6.
+6. **Voucher**: Ikuti Toko kecil, voucher min. belanja ≥ AOV, Co-Fund (biaya efektif terendah); broadcast ke pembeli lama bila slot ada.
+7. Ukur ulang 7 hari: langkah 1–2 lagi; satu perubahan besar per SKU per pekan agar efeknya terbaca.
+
 ---
 
 ## 3. Template rencana

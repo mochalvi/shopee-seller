@@ -73,6 +73,9 @@ Aturan turunan:
 - **Risiko**: bila kolom Harga Promo Terbaik kosong/terlalu rendah, harga bisa turun sampai floor sistem → bersih jauh di bawah target. Membuka halaman memunculkan modal kontrak S&K (jangan disetujui tanpa user).
 - Aturan: Harga Promo Terbaik **≥ harga minimum** (rumus target bersih) untuk setiap SKU; keluarkan SKU yang ruang diskonnya 0 atau kategori terlarang promo (susu formula bayi). Cek floor di setiap brief harian.
 - Fakta UI (dicek 10-12-2026): kolom terisi otomatis dengan `p0_floor_price`, dan isian **harus ≤ `p0_hard_check_price`** ("Harga promo harus <=RpX"; X biasanya ±72–78% harga sekarang). Jadi Harga Promo Terbaik tidak bisa disamakan dengan harga jual. Hitung bersih pada X dengan `harga.js --harga X`; bila < target, **nonaktifkan** baris itu. Toggle nonaktif + Konfirmasi = produk **dikeluarkan** dari program (daftar jadi 0). Menyimpan wajib mencentang S&K (minta izin user). API baca: POST `get_auto_nomination_list` (`p0_floor_price`, `p0_hard_check_price` ×1e5).
+- Biaya: potongan **ditanggung penjual**; admin/GOX/Promo XTRA dihitung dari harga yang **lebih rendah** (harga promo yang terjual), jadi bersih = `harga.js --harga <harga promo>`, bukan harga normal dikurangi selisih.
+- Pesan sukses "berhasil menambahkan N variasi" **bisa menyesatkan** (menghitung variasi yang diproses, bukan yang aktif) → selalu verifikasi ulang lewat daftar program (`get_auto_nomination_list` / tab daftar produk) setelah menyimpan atau menonaktifkan.
+- Urutan aman: baca floor & hard-check semua SKU → hitung bersih di hard-check → tunjukkan tabel ke user (SKU · harga normal · batas Shopee · bersih · verdict) → ubah hanya baris yang disetujui → verifikasi daftar.
 
 ### 3.2 Garansi Harga Terbaik / GHT (edu 20110, 27-07-2026)
 - Gratis. Produk dengan harga terbaik se-Shopee per produk standar (CSPU) dapat label, halaman GHT, dan kadang **Dukungan Tambahan** (voucher/subsidi Shopee selama kuota).
@@ -96,6 +99,17 @@ Aturan turunan:
 - Alokasi stok: reguler = rata-rata jual harian 30 hari × jumlah hari; puncak = pesanan tanggal yang sama bulan lalu; Shopee ambil yang lebih kecil.
 - Verifikasi 3–5 hari kerja; status "Ditolak oleh Shopee" bisa muncul walau diterima → baca kolom Alasan. **Berhenti hanya lewat CS (≤3 hari kerja).**
 - Nominasi sesi puncak tutup ±2–3 hari sebelum tanggalnya. Verdict: **guard per SKU** (porsi penjual 2–6% harus muat margin).
+
+### 4.1a Voucher ShopeeVIP sisi pembeli [cek] (sumber: laporan penjual 10-12-2026, belum ada edu resmi)
+Potongan ke pembeli anggota ShopeeVIP; **tidak mengurangi terima bersih toko**. Hanya bisa dipakai di toko yang ikut **Promo XTRA**: alasan kuat untuk tetap ikut Promo XTRA.
+
+| Total belanja di toko | Potongan |
+|---|---|
+| ≥ Rp50.000 | 20%, maks Rp30.000 |
+| ≥ Rp20.000 (s.d. < Rp50.000) | Rp4.000 |
+| < Rp20.000 | – |
+
+Pakai di harga jual & materi foto: susun min. beli/harga grosir agar total pesanan melewati ambang Rp20rb / Rp50rb, lalu tampilkan "harga setelah VIP". Angka bisa berubah: konfirmasi ke penjual sebelum dipakai di gambar.
 
 ### 4.2 Patungan Biaya Voucher / Co-Fund (edu 28320, 20-10-2026; S&K `shopee.co.id/m/new-cofund26`) — s.d. 31-3-2027
 - Shopee menanggung **50%** biaya voucher (penjual Promo XTRA) atau **30%** (tanpa Promo XTRA). Porsi Shopee dikembalikan per pesanan Selesai.
@@ -167,42 +181,18 @@ Aturan turunan:
 | Per paruh bulan | Batch Free Trial XTRA berakhir & auto-lanjut | Pengingat H-2 |
 | Senin terakhir Mar/Jun/Sep/Des | Reset poin penalti kuartalan [cek tanggal persis] | Hindari poin baru ≥28 hari sebelumnya |
 
-## 7. Kalender bertanggal Des 2026 – Mei 2027
-**Per 10-12-2026, verifikasi di SC sebelum dipakai.** Tanggal 2027 setelah Ramadan = proyeksi pola, belum resmi.
+## 7. Kalender aktual (bertanggal)
+Kalender bertanggal **tidak disimpan di skill** karena cepat basi. Ambil setiap kali dibutuhkan dari Seller Centre:
+1. Pusat Promosi → Promosi Shopee (`portal/marketing/cmt/campaign`): daftar kampanye, sesi, **batas nominasi per sesi** (jam WIB), syarat stok/harga.
+2. Halaman program (VIP, Co-Fund, Serbu Rabu, Free Trial XTRA): periode program & batch berjalan.
+3. Libur nasional/cuti bersama dari SKB resmi tahun berjalan; 1 Ramadan & Idul Fitri dari sidang isbat.
+Simpan hasilnya per toko di `shopee-data/<shop_id>/kalender.json` (tanggal, sesi, batas, verdict default) dan anggap basi setelah 7 hari. Pola berulang di §6 dan §1.2 tetap berlaku sebagai kerangka.
 
-| Tanggal (WIB) | Kejadian | Verdict default |
-|---|---|---|
-| 25 Nov – 13 Des | 12.12 Birthday Sale (puncak 12 Des) | – |
-| 10–16 Des | Harbolnas (hari produk lokal 10–11 & 13–16 Des) | – |
-| 11 Des 23:59 | 12.12 Pasti Diskon 50% / Ingatkan Diskon tutup | **TOLAK** |
-| 12 Des 23:59 | Voucher Toko Puncak / Nominasi Toko Puncak 12.12 tutup | **TOLAK** |
-| 13 Des 14:00 / 23:59 | 12.12 Produk Nominasi, Bundle, Brand Diskon tutup / voucher EDR 12.12 tutup | guard / **TOLAK** |
-| 13 Des | Nominasi VIP Day 15 Des tutup | guard |
-| 14 Des | Free Trial XTRA batch Des selesai → **auto-lanjut tarif penuh** | – |
-| Selasa 15/22/29 Des | Serbu Rabu 16/23/30 Des tutup (voucher nominasi: TOLAK) | guard |
-| 12 / 18 / 23 / 24 Des | Batas aman daftar Co-Fund sesi 14–19 / 20–24 / 25 / 26–31 Des | guard |
-| 22 Des | VIP Gajian 25 Des tutup | guard |
-| 23 Des | VIP sesi 16–24 Des (penjual 2%, Shopee 3%) tutup | guard |
-| 25 Des – 2 Jan | 1.1 New Year Sale | – |
-| 28 Des | VIP 26–31 Des tutup; reset poin kuartal [cek] | guard |
-| 29 Des 23:59 | 1.1 Produk Favorit tutup | guard |
-| 30 Des | VIP 1 Jan tutup | guard |
-| 2 Jan 14:00 / 23:59 | 1.1 Produk Nominasi / voucher EDR 1.1 tutup | guard / **TOLAK** |
-| ±26 Des | Mulai beku harga untuk Gajian 25 Jan (basis 30 hari) | – |
-| **15 Jan** | Ramadan: Produk Favorit (25 Jan, 2 Feb, 25 Feb, 1 Mar) & Gajian 25 Jan tutup | guard |
-| **22 Jan** | Ramadan: Pasti Diskon 50% / Ingatkan Diskon puncak tutup | **TOLAK** |
-| 25 Jan – 11 Mar | Big Ramadan Sale 2027 (puncak 25 Jan, 2 Feb, 25 Feb, 1 Mar, 3 Mar) | – |
-| ±5 Jan / ±6 Feb | Isra Mikraj / Imlek [cek] | – |
-| ±8 Feb | 1 Ramadan 1448 H [cek isbat] | – |
-| ±15 Feb – 5 Mar | Puncak permintaan sembako & hampers (2–3 minggu sebelum Lebaran) | Stok siap akhir Jan |
-| 2 Mar | Produk Favorit 3 Mar tutup | guard |
-| 6–15 Mar | Nyepi 8 Mar, Idul Fitri 10–11 Mar, cuti bersama 9/12/15 Mar [cek SKB]; logistik melambat | Kurangi promo agresif; **jangan Mode Libur** bila ada sesi ternominasi |
-| 11 Mar 14:00 | Ramadan Produk Nominasi tutup | guard |
-| 29 Mar | Reset poin kuartal [cek] | – |
-| 31 Mar | Co-Fund (program saat ini) berakhir | – |
-| ±25 Mar – 4 Apr | 4.4 (proyeksi, belum resmi) | – |
-| ±25 Apr – 5 Mei | 5.5 (proyeksi, belum resmi) | – |
-| 1 Mei | Program Promosi VIP (periode saat ini) berakhir | – |
+Pola musiman yang berulang tiap tahun:
+- Big Ramadan Sale biasanya mulai tgl 25 ±6 minggu sebelum Idul Fitri dan menelan 1–2 double date; nominasi dibuka ±2 bulan sebelumnya.
+- Puncak permintaan sembako & hampers 2–3 minggu sebelum Lebaran → stok siap ±1 bulan sebelum.
+- Pekan Lebaran & cuti bersama: logistik melambat → kurangi promo agresif; **jangan Mode Libur** bila ada sesi ternominasi.
+- Akhir program bersubsidi (VIP, Co-Fund) ditulis di bagian programnya; cek perpanjangan ±2 minggu sebelum berakhir.
 
 Catatan musim: penjualan F&B saat sahur Ramadan 2026 >13× hari biasa (klaim Shopee via media); hampers Q1 2026 +133% QoQ (Compas, sekunder).
 

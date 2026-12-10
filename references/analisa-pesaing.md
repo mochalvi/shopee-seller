@@ -120,6 +120,11 @@ Pohon keputusan per SKU:
    - Melayani pembeli di luar radius mereka (lensa nasional).
 6. **Pesaing memakai overlay kampanye/voucher co-fund** → cek kelayakan sesi di Daftar Promosi (lihat `kampanye-subsidi.md`) dengan cek margin dulu.
 7. **Tekanan iklan tinggi** di kata kunci tertentu → pilih kata kunci ekor panjang atau SKU dengan sedikit iklan di hal. 1.
+8. **Tarif berubah per segmen** → posisi harga relatif bergeser walau tidak ada yang mengubah harga. Pola nyata: per 1-12-2026 Gratis Ongkir XTRA Non-Mall untuk sebagian kategori makanan naik dari grup E 6% ke grup F 9,5%, sementara toko Mall baru ikut tarif baru 1-1-2027 → selama jeda itu Mall/Official lebih murah biayanya dan bisa menekan harga. Setiap ada pengumuman tarif:
+   - cek **jadwal per segmen** (Non-Star/Star/Star+/Mall, kategori, ukuran khusus) dan tanggal efektif masing-masing;
+   - hitung ulang harga minimum semua SKU (`harga.js --profil`) dan bandingkan dengan persentil pesaing per segmen;
+   - selama jeda tarif menguntungkan pesaing, jangan mengejar harga satuan: geser ke paket/grosir/karton (poin 5) dan kampanye bersubsidi;
+   - jalankan scan pesaing H+3 dan H+7 setelah tanggal efektif untuk melihat siapa yang menaikkan harga.
 
 ## 10. Penyimpanan dan privasi
 - Simpan per run: `data/<shop_id>/competitors/YYYY-MM-DD.csv` (+ `summary.json`). Hanya field listing publik.

@@ -17,11 +17,12 @@ Jalankan dari folder kerja project (data disimpan di `./shopee-data/`, bisa diga
 
 | Skrip | Untuk | Contoh |
 |---|---|---|
-| `scripts/analisa-toko.js` | **Tugas pertama** + analisa berkala: identitas, kesehatan/Star, penjualan & trafik 7/30 hari, semua produk (stok, konversi, foto/video, judul), program, promo aktif, iklan, pesanan perlu dikirim, tenggat kampanye, harga vs target. Menulis profil + snapshot + laporan. | `node <skill>/scripts/analisa-toko.js --port 9222 --shop <shop_id>` |
-| `scripts/harga.js` | Harga jual dari target bersih, bersih dari harga, verdict promo LANJUT/TAHAN/TOLAK; semua produk sekaligus dari profil | `node <skill>/scripts/harga.js --profil shopee-data/<id>/profil.json` · `node <skill>/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 44500 --harga 57799 --diskon-pct 5` |
+| `scripts/analisa-toko.js` | **Tugas pertama** + analisa berkala: identitas, kesehatan/Star, penjualan & trafik 7/30 hari, semua produk (stok, konversi, foto/video, judul), program, promo aktif, iklan, pesanan perlu dikirim, tenggat kampanye, harga vs target. Menulis profil + snapshot + laporan. Mode offline `--dari-snapshot <file.json> [--profil <profil.json>]` membuat ulang laporan dari snapshot tersimpan tanpa browser & tanpa menulis file. | `node <skill>/scripts/analisa-toko.js --port 9222 --shop <shop_id>` · `node <skill>/scripts/analisa-toko.js --dari-snapshot shopee-data/<id>/snapshots/<YYYY-MM-DD>.json` |
+| `scripts/harga.js` | Harga jual dari target bersih, bersih dari harga, verdict promo LANJUT/TAHAN/TOLAK; semua produk sekaligus dari profil | `node <skill>/scripts/harga.js --profil shopee-data/<id>/profil.json` · `node <skill>/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 40000 --harga 52999 --diskon-pct 5` |
+| `harga.js` mode lanjut (daftar lengkap: `--help`) | `--grosir 5,10,20` harga/pcs per tingkat (+ kolom ShopeeVIP bila `--promo-xtra`) · `--ruang` sisa ruang diskon sebelum < target · tumpukan promo kasus terburuk (`--diskon/--voucher/--paket-pct/--cofund-porsi/--koin-pct/--ams`) · `--roas [--hpp]` ROAS impas · `--ams-maks` komisi AMS maks · `--berat <g> --dim PxLxT` ukuran khusus otomatis | `node <skill>/scripts/harga.js --help` |
 | `scripts/pesaing.js` | Scan pesaing per kata kunci (harga per isi, persentil, jenis toko, peringkat kita) | `node <skill>/scripts/pesaing.js --port 9222 --keywords "kw1;kw2"` |
 | `scripts/cdp.js` | Pustaka: koneksi browser, `api()` baca-saja (GET/POST baca), `guard()` shop_id, `openPage()` | dipakai skrip lain / skrip ad-hoc |
-| `scripts/test.js` | Uji mesin biaya | `node --test <skill>/scripts/test.js` |
+| `scripts/test.js` + `scripts/tests/*.test.js` | Uji mesin biaya, CLI harga, guard CDP, analisa offline (fixture sintetis) | `node --test "<skill>/scripts/tests/*.test.js" <skill>/scripts/test.js` (pakai glob; Node 24 menolak argumen direktori) |
 
 Exit code: 0 OK · 1 error · 2 ada temuan/verdict yang perlu perhatian · 3 browser/sesi/captcha · 4 shop_id salah · 6 endpoint tulis ditolak.
 
@@ -38,6 +39,8 @@ Untuk data yang belum ada skripnya, tulis skrip kecil yang memakai `cdp.js` (`ap
 | Biaya admin / GOX / Promo XTRA / PPh | [biaya.md](references/biaya.md) + `data/tarif.json` |
 | Iklan / affiliate / live / video | [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md); ROAS impas = 1 / margin bersih sebelum iklan |
 | Star, poin penalti, chat, rating, banding | [kesehatan-akun.md](references/kesehatan-akun.md) |
+| **Ubah harga / variasi / grosir / foto produk** | Hanya lewat form UI ([edit-produk-ui.md](references/edit-produk-ui.md)): izin user per item (shop_id · item · nilai lama → baru) → tab sendiri → `guard()` → ubah → Update → verifikasi `get_product_info` → tutup tab. API mutasi langsung dilarang |
+| **Penjualan / trafik turun** | Pohon diagnosa [strategi.md](references/strategi.md) §2.1 (key-metrics harian → performa produk 7 vs 30 hari → harga historis → promo → umur listing → tarif → pesaing) lalu langkah pemulihan |
 | Judul, foto, SEO, SSP | [seo-listing.md](references/seo-listing.md) |
 | Pengiriman, batas kirim, retur | [operasional.md](references/operasional.md) |
 | Strategi per kategori | [kategori.md](references/kategori.md) |
@@ -47,7 +50,7 @@ Untuk data yang belum ada skripnya, tulis skrip kecil yang memakai `cdp.js` (`ap
 
 ## Pagar pengaman (wajib)
 
-1. **Baca-saja.** Skrip hanya membaca. Semua aksi tulis (buat voucher, ubah harga, daftar kampanye, top up, kirim broadcast, balas chat, arsip produk) dikerjakan user di UI — atau oleh kamu di UI **hanya setelah user menyetujui aksi itu secara spesifik** (sebut shop_id, item, nilai). Aksi yang tidak bisa dibatalkan (voucher kampanye final, nominasi tertentu) disebut jelas.
+1. **Baca-saja.** Skrip hanya membaca. Semua aksi tulis (buat voucher, ubah harga, daftar kampanye, top up, kirim broadcast, balas chat, arsip produk) dikerjakan user di UI — atau oleh kamu di UI **hanya setelah user menyetujui aksi itu secara spesifik** (sebut shop_id, item, nilai). Aksi yang tidak bisa dibatalkan (voucher kampanye final, nominasi tertentu) disebut jelas. Ubah produk hanya lewat form UI sesuai [edit-produk-ui.md](references/edit-produk-ui.md); jangan pernah memanggil endpoint tulis langsung.
 2. **Cocokkan shop_id**, bukan nama toko, sebelum membaca/menyarankan (`--shop <id>`). Banyak penjual punya beberapa toko dengan nama mirip, satu profil browser per toko, satu port per profil.
 3. **Jangan pernah** mengisi password/OTP/captcha, data bank, atau mengubah pengaturan keamanan. Halaman login/captcha → berhenti dan minta user.
 4. **Margin dulu.** Jangan sarankan diskon/voucher/nominasi tanpa menghitung bersih per pcs setelah semua potongan. Hati-hati harga minimum otomatis (Nominasi Pintar, Garansi Harga Terbaik).

@@ -1,0 +1,389 @@
+{
+ "tanggal": "2026-12-01",
+ "toko": {
+  "shop_id": 1000001,
+  "nama": "Toko Contoh Sejahtera",
+  "official_shop": false,
+  "region": "ID"
+ },
+ "port": 9222,
+ "produk": [
+  {
+   "id": 1,
+   "nama": "Kaos Polos Katun Combed 30s Lengan Pendek Unisex Hitam",
+   "kategori": "Pakaian Pria > Atasan > Kaos",
+   "harga_min": 45000,
+   "harga_max": 45000,
+   "ada_diskon": false,
+   "stok": 10,
+   "terjual_total": 200,
+   "bulky": false,
+   "grosir": true,
+   "paket": false,
+   "kombo": false,
+   "ssp": false,
+   "komisi_ams": false,
+   "min_beli": 1,
+   "kondisi": 1,
+   "foto": 9,
+   "video": 1,
+   "atribut": 5,
+   "berat": {
+    "value": "0.3",
+    "unit": 1
+   },
+   "dimensi": null,
+   "models": [
+    {
+     "id": 10,
+     "nama": "",
+     "harga": 45000,
+     "harga_promo": 0,
+     "stok": 10,
+     "terjual_total": 200,
+     "bulky": false
+    }
+   ],
+   "p30": {
+    "penjualan": 2700000,
+    "unit": 60,
+    "pesanan": 50,
+    "pengunjung": 900,
+    "ctr": 0.03,
+    "konversi": 0.06,
+    "keranjang": 10,
+    "bounce": 0.4,
+    "repeat": 0.1,
+    "impresi": 2000
+   }
+  },
+  {
+   "id": 2,
+   "nama": "PROMO Charger Fast Charging 20W ORI 🔥",
+   "kategori": "Handphone & Aksesoris > Aksesoris > Charger",
+   "harga_min": 65000,
+   "harga_max": 65000,
+   "ada_diskon": false,
+   "stok": 100,
+   "terjual_total": 200,
+   "bulky": false,
+   "grosir": false,
+   "paket": false,
+   "kombo": false,
+   "ssp": false,
+   "komisi_ams": false,
+   "min_beli": 1,
+   "kondisi": 1,
+   "foto": 3,
+   "video": 0,
+   "atribut": 2,
+   "berat": {
+    "value": "0.3",
+    "unit": 1
+   },
+   "dimensi": null,
+   "models": [
+    {
+     "id": 20,
+     "nama": "",
+     "harga": 65000,
+     "harga_promo": 0,
+     "stok": 100,
+     "terjual_total": 200,
+     "bulky": false
+    }
+   ],
+   "p30": {
+    "penjualan": 0,
+    "unit": 0,
+    "pesanan": 0,
+    "pengunjung": 500,
+    "ctr": 0.03,
+    "konversi": 0,
+    "keranjang": 10,
+    "bounce": 0.4,
+    "repeat": 0.1,
+    "impresi": 2000
+   }
+  },
+  {
+   "id": 3,
+   "nama": "Sabun Mandi Cair Sabun Wangi Sabun Herbal Sabun Keluarga 1 Liter",
+   "kategori": "Perawatan & Kecantikan > Mandi > Sabun",
+   "harga_min": 30000,
+   "harga_max": 30000,
+   "ada_diskon": false,
+   "stok": 20,
+   "terjual_total": 200,
+   "bulky": false,
+   "grosir": false,
+   "paket": false,
+   "kombo": false,
+   "ssp": false,
+   "komisi_ams": false,
+   "min_beli": 1,
+   "kondisi": 1,
+   "foto": 9,
+   "video": 1,
+   "atribut": 5,
+   "berat": {
+    "value": "0.3",
+    "unit": 1
+   },
+   "dimensi": null,
+   "models": [
+    {
+     "id": 30,
+     "nama": "",
+     "harga": 30000,
+     "harga_promo": 0,
+     "stok": 20,
+     "terjual_total": 200,
+     "bulky": false
+    }
+   ],
+   "p30": {
+    "penjualan": 1800000,
+    "unit": 60,
+    "pesanan": 40,
+    "pengunjung": 400,
+    "ctr": 0.03,
+    "konversi": 0.1,
+    "keranjang": 10,
+    "bounce": 0.4,
+    "repeat": 0.1,
+    "impresi": 2000
+   }
+  },
+  {
+   "id": 4,
+   "nama": "Mobil Mainan",
+   "kategori": "Mainan & Hobi > Kendaraan Mainan",
+   "harga_min": 25000,
+   "harga_max": 25000,
+   "ada_diskon": false,
+   "stok": 0,
+   "terjual_total": 200,
+   "bulky": false,
+   "grosir": false,
+   "paket": false,
+   "kombo": false,
+   "ssp": false,
+   "komisi_ams": false,
+   "min_beli": 1,
+   "kondisi": 1,
+   "foto": 4,
+   "video": 0,
+   "atribut": 5,
+   "berat": {
+    "value": "0.3",
+    "unit": 1
+   },
+   "dimensi": null,
+   "models": [
+    {
+     "id": 40,
+     "nama": "",
+     "harga": 25000,
+     "harga_promo": 0,
+     "stok": 0,
+     "terjual_total": 200,
+     "bulky": false
+    }
+   ],
+   "p30": {
+    "penjualan": 75000,
+    "unit": 3,
+    "pesanan": 3,
+    "pengunjung": 40,
+    "ctr": 0.03,
+    "konversi": 0.075,
+    "keranjang": 10,
+    "bounce": 0.4,
+    "repeat": 0.1,
+    "impresi": 2000
+   }
+  },
+  {
+   "id": 5,
+   "nama": "Kopi Bubuk Robusta Murni 250 gr Tanpa Campuran",
+   "kategori": "Makanan & Minuman > Minuman > Kopi",
+   "harga_min": 40000,
+   "harga_max": 40000,
+   "ada_diskon": false,
+   "stok": 300,
+   "terjual_total": 200,
+   "bulky": false,
+   "grosir": true,
+   "paket": false,
+   "kombo": false,
+   "ssp": false,
+   "komisi_ams": false,
+   "min_beli": 1,
+   "kondisi": 1,
+   "foto": 9,
+   "video": 1,
+   "atribut": 5,
+   "berat": {
+    "value": "0.3",
+    "unit": 1
+   },
+   "dimensi": null,
+   "models": [
+    {
+     "id": 50,
+     "nama": "",
+     "harga": 40000,
+     "harga_promo": 0,
+     "stok": 300,
+     "terjual_total": 200,
+     "bulky": false
+    }
+   ],
+   "p30": {
+    "penjualan": 1200000,
+    "unit": 30,
+    "pesanan": 25,
+    "pengunjung": 300,
+    "ctr": 0.03,
+    "konversi": 0.08,
+    "keranjang": 10,
+    "bounce": 0.4,
+    "repeat": 0.1,
+    "impresi": 2000
+   }
+  }
+ ],
+ "tren": {
+  "d30": {
+   "penjualan": 1500000,
+   "pesanan": 15,
+   "unit": 40,
+   "pembeli": 12,
+   "pengunjung": 2200
+  },
+  "d7": {
+   "penjualan": 300000,
+   "pesanan": 3,
+   "pembeli": 3,
+   "pengunjung": 400
+  },
+  "d7_sebelumnya": {
+   "penjualan": 400000,
+   "pesanan": 4,
+   "pembeli": 4,
+   "pengunjung": 500
+  },
+  "hari_tanpa_pesanan_7": 2
+ },
+ "sumber_trafik": {
+  "product_card_ratio": 0.9,
+  "live_ratio": 0,
+  "video_ratio": 0.05,
+  "affiliate_ratio": 0.05,
+  "paid_ads_ratio": 0
+ },
+ "kesehatan": {
+  "poin_penalti": 0,
+  "metrik_gagal": 0,
+  "performa": "Baik",
+  "chat_dibalas": {
+   "nilai": 95,
+   "target": 70,
+   "lulus": true
+  },
+  "rating": 4.9,
+  "rating_target": 4.5,
+  "masa_kemas": {
+   "nilai": 1,
+   "target": 2,
+   "lulus": true
+  },
+  "metrik_gagal_detail": [],
+  "status_star_ps": 0,
+  "star_metrik_tidak_lulus": 0,
+  "ulasan_30": 10,
+  "tingkat_ulasan": 0.3,
+  "ulasan_buruk_belum_dibalas": 0
+ },
+ "program": [
+  {
+   "id": 1,
+   "kode": "FSS",
+   "nama": "gox",
+   "aktif": true,
+   "sejak": "2026-01-01"
+  },
+  {
+   "id": 2,
+   "kode": "CCB",
+   "nama": "promo_xtra",
+   "aktif": false,
+   "sejak": null
+  }
+ ],
+ "promo": {
+  "berakhir": [
+   {
+    "jenis": "voucher",
+    "nama": "Voucher Toko A",
+    "mulai": 1795237200,
+    "selesai": 1796274000
+   },
+   {
+    "jenis": "paket",
+    "nama": "Paket Hemat Lama",
+    "mulai": 1795237200,
+    "selesai": 1796187600
+   },
+   {
+    "jenis": "paket",
+    "nama": "Paket Hemat Baru",
+    "mulai": 1795237200,
+    "selesai": 1797829200
+   }
+  ],
+  "voucher_aktif": [
+   {
+    "nama": "Voucher Toko A",
+    "nilai": 5000,
+    "persen": null,
+    "min_belanja": 50000,
+    "kuota": 100,
+    "terpakai": 10
+   }
+  ],
+  "paket_aktif": [
+   "Paket Hemat Lama",
+   "Paket Hemat Baru"
+  ],
+  "kombo_aktif": 0,
+  "voucher_ikuti_toko": 0,
+  "flash_sale_toko": 0,
+  "diskon_aktif": 0
+ },
+ "iklan": {
+  "saldo": 0,
+  "biaya_hari_ini": 0
+ },
+ "pesanan": {
+  "perlu_dikirim": 1,
+  "daftar": [
+   {
+    "order_sn": "CONTOH001",
+    "total": 100000,
+    "buyer_username": "pembeli_fiktif",
+    "nama_penerima": "Budi Contoh",
+    "alamat": "Jl. Contoh No. 1",
+    "phone": "080000000000",
+    "items": [
+     {
+      "nama": "Kaos",
+      "qty": 1
+     }
+    ]
+   }
+  ]
+ },
+ "kampanye": []
+}

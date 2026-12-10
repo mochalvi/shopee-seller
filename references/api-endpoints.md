@@ -7,12 +7,12 @@ Endpoint di bawah **bukan API resmi** (Open Platform). Diamati dari lalu lintas 
 | Kelas | Arti | Aturan skill |
 |---|---|---|
 | **BACA-GET** | GET yang hanya membaca | Boleh dipanggil otomatis **setelah cek identitas toko lulus** |
-| **BACA-POST** | POST untuk list/search/metrics; tidak mengubah data | Boleh dipanggil lewat `cdp.js` `api(tab, path, {method:"POST", body})` — fungsi itu menolak path yang tampak seperti aksi tulis. Tetap hemat: jeda antar-request, jangan loop cepat |
+| **BACA-POST** | POST untuk list/search/metrics; tidak mengubah data | Boleh dipanggil lewat `cdp.js` `api(tab, path, {method:"POST", body})` bila segmen terakhir path bernama baca (`get/list/search/query/check/fetch/batch_get` atau mengandung `overview, metric, dashboard, detail, info, config, status, summary, history, report, performance`, dll.). Guard menolak path/query yang tampak seperti aksi tulis (lihat 1.5). Tetap hemat: jeda antar-request, jangan loop cepat |
 | **MUTASI** | Membuat/mengubah/menghapus/mengirim/mendaftar/menominasikan/top up | **Tidak pernah** dipanggil tanpa persetujuan eksplisit user **per aksi** (sebut shop_id, objek, nilai lama → baru, bisa dibatalkan atau tidak). Default: user yang mengklik di UI |
 | **DILARANG** | Verifikasi password/OTP, pembayaran, pinjaman, persetujuan S&K | Tidak pernah, walau diminta. Arahkan user melakukannya sendiri |
 
 Aturan klasifikasi untuk endpoint baru (belum ada di registri):
-- Nama mengandung `create, update, edit, save, delete, remove, set_, modify, submit, nominate, register, enroll, apply, publish, cancel, confirm, accept, reply, send, upload, topup, ship, toggle` (sebagai aksi) → **MUTASI** sampai terbukti sebaliknya.
+- Nama mengandung `create, update, edit, save, delete, remove, set_, modify, submit, nominate, register, enroll, apply, publish, cancel, confirm, accept, reply, send, upload, topup, ship, toggle, hide, archive, unlist, boost, bump, withdraw, transfer, payout, unbind` (sebagai aksi) → **MUTASI** sampai terbukti sebaliknya.
 - `get_*, list, search_*, query_*, check_*, metrics, overview, config` → kandidat BACA. Coba GET dulu; bila hasilnya `404`, `error_not_found`, atau `ERROR_CODEC_NOT_FOUND` → endpoint POST-only → kelas **BACA-POST**.
 - Halaman yang dimuat bisa mengirim POST sendiri (mis. `/api/pas/v1/banner/modify/`). Skrip hanya boleh membuka halaman dari allowlist yang sudah diverifikasi bebas POST mutasi. Halaman form `*/create`, `*/new`, `*/edit`, pendaftaran, kontrak, onboarding **tidak dibuka** oleh skrip.
 
@@ -43,9 +43,40 @@ const r = await fetch(u, { credentials: 'include' });
 | Captcha / halaman verifikasi / URL berisi `verify` atau `captcha` [cek pola] | Bot detection | STOP seluruh run. Jangan coba melewati |
 | 429 atau 403 beruntun | Rate limit | Back-off, hentikan run |
 
-Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeout 60 detik, jeda antar request, batas halaman per run, tanpa `Input.*` (klik/ketik) di kolektor.
+Perilaku `api()` di `cdp.js` (otomatis): `fetch` ter-redirect ke URL berisi `signin/login/verify/captcha` → exit 3; path `/api/` membalas non-JSON → exit 3; 401/403 → exit 3; 429 → exit 5 dengan pesan back-off (hormati `Retry-After`, bila tidak ada tunggu ≥10 menit; **tidak ada retry otomatis**). Hasil `api()` = JSON respons, dengan properti non-enumerable `_http = { status, redirected, url }` (url sudah dibersihkan dari `SPC_CDS`).
 
-### 1.4 Satuan dan kesiapan data
+Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeout 60 detik per perintah CDP (`Tab.send`), jeda antar request, batas halaman per run, tanpa `Input.*` (klik/ketik) di kolektor.
+
+### 1.4 Kode exit skrip
+| Exit | Arti | Tindakan agen |
+|---|---|---|
+| 0 | OK | – |
+| 1 | Error umum (argumen, JSON rusak, dll.) | Baca pesan, perbaiki |
+| 2 | Ada temuan MERAH / verdict bukan LANJUT (skrip analisa/harga) | Laporkan ke user |
+| 3 | Browser tidak jalan, sesi habis, captcha/verifikasi, non-JSON dari `/api/`, timeout CDP | STOP, minta user menyelesaikan di browser |
+| 4 | Toko salah: shop_id tidak cocok, port tercatat milik toko lain, atau port terlarang | STOP, jangan ganti port sendiri; konfirmasi ke user |
+| 5 | Rate limit (429) | STOP seluruh run, tunggu; jangan retry beruntun |
+| 6 | Ditolak guard baca-saja (path/query/gql tampak tulis, origin/host lain) | Jangan akali; aksi tulis lewat UI dengan persetujuan user |
+
+### 1.5 Guard baca-saja `api()` (fungsi `cekPath`)
+- Path di-parse seperti browser (`new URL(path, SC)`): origin lain, fragment `#`, dan `%` di pathname → tolak. Dot-segment (`../`) dinormalisasi dulu, jadi `get_list/../delete_item` tetap tertolak.
+- Query string (termasuk opsi `query`) didekode sekali; encoding rusak atau masih ter-encode ganda → tolak; kata MUTASI di query (mis. `?action=delete`) → tolak.
+- Pengecualian sengaja: `add_on_` (Kombo Hemat), `confirmed` (`order_type=confirmed`, `confirmed_sales`), `bumped` (`get_bumped_product_list`), `boost_info`.
+- GraphQL (`.../gql`): hanya **POST** dengan body `{query: "query ..."}` tanpa kata `mutation`/`subscription`. GET ke gql → tolak. Path dan query gql tetap dicek kata MUTASI (mis. `.../delete/gql` atau `gql?action=delete` → tolak).
+- Uji guard: `node --test "<skill>/scripts/tests/*.test.js"` (pakai glob; Node 24 tidak menerima folder sebagai argumen `--test`).
+- Non-GET hanya untuk nama baca (lihat BACA-POST).
+- Fail-closed: beberapa endpoint baca di registri tertolak karena namanya mengandung kata tulis (`/api/appeal_center/...`, `.../toggle/`, `get_shop_toggle`, `get_auto_nomination_toggle`). Untuk data itu, buka halamannya lewat `openPage()` atau minta user.
+- `openPage()` hanya menerima `https://seller.shopee.co.id` dan `https://shopee.co.id` (tanpa user/port); selain itu exit 6.
+
+### 1.6 Registri toko runtime (`toko.json`)
+- Lokasi: `${SHOPEE_DATA_DIR || ./shopee-data}/toko.json`, bentuk `{"<shop_id>": {"port": 9222, "label": "<nama toko>"}}`. Di luar folder skill; jangan di-commit.
+- `guard(tab, shopId)` (dipanggil skrip dengan `--shop`):
+  - shopId diberikan tapi login sebagai toko lain → exit 4.
+  - Port tercatat milik shop_id lain dari yang login → exit 4 (walau `--shop` kosong).
+  - Port belum tercatat dan `--shop` cocok → dicatat otomatis.
+- Port terlarang (browser project lain): env `SHOPEE_FORBIDDEN_PORTS="9333,9444"` → `targets()`/`openPage()` menolak dengan exit 4 sebelum konek.
+
+### 1.7 Satuan dan kesiapan data
 - Harga di API pembeli (`search_items`) dan seller-coach (`seller-competing-products`, `top-products`) = **×100.000** → bagi `1e5`. Satuan harga di API produk seller (`search_product_list`) [cek mentah vs ×1e5].
 - Data Business Insights harian siap **setelah 09:00 WIB**. Sebelumnya agregat mengembalikan `code 60001 "data isn't ready"` (deret `points` harian kadang tetap ada). Cek: `GET /api/mydata/notice/data-ready-state/?page_type=traffic_overview|chat|product_diagnosis`.
 - `period` yang valid untuk mydata: `real_time | yesterday | past7days | past30days` dengan `start_time=0&end_time=0`. `day/week/month` dengan timestamp sendiri → `10006 invalid param` di beberapa endpoint; kecuali `traffic/dashboard/overview` yang memakai `period=day&dt=YYYYMMDD`.
@@ -189,7 +220,7 @@ Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeo
 | GET | `/api/v3/affiliateplatform/config/ams`, `/permission/initial`, `/api/v1/affiliateplatform/commissions/frozen-status` | batas komisi AMS, izin | ✓ | BACA-GET |
 | GET | `/api/supply/lm/sellercenter/account/info`, `/api/supply/creator/promotion/sellerCenter/taskList` | izin live, misi kreator | | BACA-GET |
 | POST | `/api/pas/v1/fss_program/get`, `/incentive/list_banner/`, `/config/get/`, `/meta/get_ads_data/` | progres Hemat Biaya GOX, data iklan | | BACA-POST |
-| POST | `/api/v3/affiliateplatform/gql` | data AMS (GraphQL; bisa baca atau tulis) | perlakukan sebagai MUTASI kecuali query baca disetujui | BACA-POST* |
+| POST | `/api/v3/affiliateplatform/gql` | data AMS (GraphQL; bisa baca atau tulis) | `api()` hanya meloloskan POST `query` tanpa mutation/subscription | BACA-POST* |
 | POST | `/api/pas/v1/banner/modify/` | dipanggil halaman iklan saat dimuat | | MUTASI |
 | – | top up saldo, isi saldo otomatis, buat/ubah kampanye iklan, set komisi AMS | – | top up/pembayaran = DILARANG untuk skill | MUTASI/DILARANG |
 
@@ -206,7 +237,7 @@ Tujuan: melihat hasil pencarian seperti pembeli. Detail metode di `analisa-pesai
 - Field yang diambil per kartu (`items[]`): `item_data.{itemid, shopid, shop_data.shop_name, item_card_display_price.{price, strikethrough_price, original_price, discount}, item_card_display_sold_count.{monthly_sold_count, historical_sold_count}, item_rating.{rating_star, rating_count[0]}, is_sold_out}`, `item_card_displayed_asset.{name, seller_flag.name, shop_location, promotion_label_list[].data.text, image_overlay, estimated_delivery_time}`, `search_item_tracking` (JSON string → `is_ads`), plus `total_count`.
 - Akun di browser itu adalah akun pembeli pribadi: **hanya field listing** yang dibaca/disimpan. Jangan membaca alamat, riwayat, keranjang, atau data akun. Jangan mengubah alamat untuk "melihat kota lain".
 - Hasil dipersonalisasi oleh alamat pembeli → beri label "pandangan pembeli lokal".
-- Etika: jeda ≥6 detik antar halaman, ≤12 halaman per run. **Captcha/login wall = STOP** seluruh run, beralih ke data seller-coach (2.4) atau riset web publik.
+- Etika: jeda ≥6 detik antar halaman, ≤12 halaman per run. `pesaing.js` menjeda 6–9 detik antar kata kunci dan membatasi 10 kata kunci per run (`--maks`); beri `--shop <shop_id>` agar guard toko berjalan. **Captcha/login wall = STOP** seluruh run, beralih ke data seller-coach (2.4) atau riset web publik.
 
 ## 4. Sepuluh endpoint baca terpenting
 | Kebutuhan | Endpoint |

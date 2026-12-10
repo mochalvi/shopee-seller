@@ -85,6 +85,13 @@ pembagi = 1 − (admin% + GOX% + PromoXTRA% [+ komisi AMS × 1,11] [+ Live/Video
 - Harga Grosir (edu 5431, 17-03-2026): Produk Saya → Informasi Penjualan → Tambah Harga Grosir (tingkat min/maks qty + harga satuan). **Hanya bila semua variasi berharga sama**; tidak bisa diubah saat produk dalam promo atau Mode Libur.
 - Min. Jumlah Pembelian (edu 13251, 19-03-2025): lintas variasi; tidak berlaku di Paket/Kombo/Hadiah; tidak bisa diubah saat produk ikut promo; batas maks pembelian di promo harus > min. pembelian. Min terlalu tinggi → konversi turun; penyalahgunaan → blokir/poin.
 - Kegunaan utama: membagi Rp1.250/pesanan ke banyak pcs (min 2 → Rp625/pcs; min 5 → Rp250/pcs).
+- Aturan form grosir (dicek 10-12-2026): **disembunyikan** saat produk ikut Paket Diskon / Kombo Hemat; tingkat berikutnya min otomatis = **maks sebelumnya + 1**; maks tingkat terakhir boleh **9999**. Cara isi lewat UI: `edit-produk-ui.md` §6.
+- **Grosir bertingkat (mis. 5/10/20)**: karena biaya proses per pesanan dibagi qty, harga/pcs boleh turun di tiap tingkat sementara bersih/pcs tetap ≥ target. Hitung per tingkat dengan qty = **min tingkat** (kasus terburuk):
+
+  `harga_tingkat = ceil_100((target + 1.250 / qty_min_tingkat) / pembagi) − 1`
+
+  Contoh generik (target Rp2.400/pcs, pembagi 0,77): eceran qty 1 → 4.799 · 5–9 → 3.499 · 10–19 → 3.299 · 20–9999 → 3.199. Rencana skrip: `harga.js --grosir 5,10,20`.
+- Grosir + voucher/VIP: susun tingkat agar total pesanan melewati ambang voucher (mis. Rp20rb/Rp50rb) — potongan VIP sisi pembeli tidak mengurangi bersih (`kampanye-subsidi.md` §4.1a), voucher toko mengurangi bersih (hitung).
 
 ---
 

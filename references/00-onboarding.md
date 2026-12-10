@@ -1,19 +1,33 @@
 # Onboarding: analisa toko pertama kali
 
-Tugas pertama setelah skill dipasang, dan sebelum saran apa pun untuk toko baru. Urutan:
+**Langkah pertama selalu analisa toko**: setelah skill dipasang, untuk toko baru, dan bila laporan terakhir > 7 hari — sebelum saran apa pun (harga, promo, iklan, edit produk). Urutan:
 
 ## 1. Siapkan browser yang sudah login
 
-Skrip membaca Seller Centre lewat browser Chromium (Edge/Chrome) yang dibuka dengan port debugging. Satu toko = satu profil browser = satu port.
+Skrip membaca Seller Centre lewat browser Chromium (Edge/Chrome) yang dibuka dengan port debugging. **Satu toko = satu profil browser = satu port** (mis. 9222, 9223, …). Profil disimpan di folder project (mis. `.browser-profiles/toko1`), bukan di folder skill.
 
+Windows (PowerShell):
 ```powershell
-$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-Start-Process $edge -ArgumentList '--user-data-dir="<folder-project>\.edge-profiles\toko1"','--remote-debugging-port=9222','--disk-cache-size=104857600','--no-first-run','https://seller.shopee.co.id/'
+$b = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"   # Chrome: "C:\Program Files\Google\Chrome\Application\chrome.exe"
+Start-Process $b -ArgumentList '--user-data-dir="<folder-project>\.browser-profiles\toko1"','--remote-debugging-port=9222','--disk-cache-size=104857600','--no-first-run','--no-default-browser-check','https://seller.shopee.co.id/'
+```
+
+macOS:
+```bash
+open -na "Google Chrome" --args --user-data-dir="$PWD/.browser-profiles/toko1" --remote-debugging-port=9222 --no-first-run --no-default-browser-check https://seller.shopee.co.id/
+# Edge: open -na "Microsoft Edge" --args ...
+```
+
+Linux:
+```bash
+google-chrome --user-data-dir="$PWD/.browser-profiles/toko1" --remote-debugging-port=9222 --no-first-run --no-default-browser-check https://seller.shopee.co.id/ &
+# atau: chromium / microsoft-edge dengan argumen yang sama
 ```
 
 - User login sendiri di jendela itu (termasuk OTP/captcha). Login tersimpan di profil untuk run berikutnya.
-- Cek: `Invoke-RestMethod http://127.0.0.1:9222/json/version`.
-- Browser bawaan agen/otomasi sering kena captcha Shopee — pakai browser asli dengan profil terpisah.
+- Cek: `curl http://127.0.0.1:9222/json/version` (Windows: `Invoke-RestMethod http://127.0.0.1:9222/json/version`).
+- Browser bawaan agen/otomasi sering kena captcha Shopee — pakai browser asli dengan profil terpisah. Jangan pasang ekstensi di profil ini.
+- Port yang dipakai project lain (bukan Shopee) masukkan ke env `SHOPEE_FORBIDDEN_PORTS="9333"` agar skrip menolak menyentuhnya.
 - Jangan pernah mengisi password/OTP untuk user.
 
 ## 2. Kenali toko
@@ -22,7 +36,14 @@ Start-Process $edge -ArgumentList '--user-data-dir="<folder-project>\.edge-profi
 node <skill>/scripts/analisa-toko.js --port 9222
 ```
 
-Run pertama tanpa `--shop` untuk mengetahui shop_id; catat **shop_id ↔ port** (mis. di CLAUDE.md project). Run berikutnya selalu pakai `--shop <shop_id>` supaya tidak salah toko.
+Run pertama tanpa `--shop` untuk mengetahui shop_id. Run berikutnya selalu pakai `--shop <shop_id>` supaya tidak salah toko.
+
+**Registri toko** `shopee-data/toko.json` (diisi otomatis oleh `guard()` pada run pertama dengan `--shop <shop_id>` di port yang belum tercatat; bisa juga ditulis manual):
+```json
+{ "123456789": { "port": 9222, "label": "Toko A" }, "987654321": { "port": 9223, "label": "Toko B" } }
+```
+- Kunci = shop_id (identitas tetap; nama toko bisa diganti dan bisa mirip antartoko). Port tercatat milik toko lain dari yang sedang login → skrip berhenti (exit 4).
+- Periksa isinya bersama user setelah run pertama tiap toko; catat juga di CLAUDE.md project bila perlu. File ini data toko: jangan di-commit ke repo publik.
 
 Hasil:
 - `shopee-data/<shop_id>/laporan/analisa-<tanggal>.md` — laporan lengkap + temuan MERAH/KUNING.

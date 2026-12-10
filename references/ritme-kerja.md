@@ -36,7 +36,7 @@ Aturan umum:
 ### 1.3 Bulanan
 | Tanggal | Isi |
 |---|---|
-| Tgl 1 | Laporan bulanan (§2.3); cek perubahan tarif (Daftar Biaya, Pengelolaan Program Saya, edu 3489/15965/27684); perbarui kalender kampanye |
+| Tgl 1 | Laporan bulanan (§2.3); cek perubahan tarif (Daftar Biaya, Pengelolaan Program Saya, edu 3489/15965/27684) termasuk **jadwal beda Mall vs Non-Mall**; bila berubah → tinjau harga semua SKU; perbarui kalender kampanye dari SC (`kampanye-subsidi.md` §7) |
 | Tgl 10–13 | Nominasi VIP Day 15 & double date bulan berikutnya |
 | Tgl 15 | VIP Day |
 | Tgl 17 | Voucher lokal / Hari Belanja Lokal (bila eligible) |
@@ -52,6 +52,7 @@ Checklist H-30, H-14, H-7, H-3, H-1, H, H+1, H+7 ada di `strategi.md` §4. Lapor
 |---|---|
 | ≥28 hari sebelum Senin terakhir Mar/Jun/Sep/Des | Poin penalti akan direset, tetapi sanksi baru tetap berjalan 28 hari → hindari poin baru [cek tanggal] |
 | Akhir kuartal | Laporan kuartalan (§2.5) |
+| Pengumuman perubahan tarif (admin/GOX/Promo XTRA/biaya proses) | Catat tanggal efektif **per segmen** (Non-Mall vs Mall, Star/Star+, kategori, ukuran khusus); perbarui `data/tarif.json`; H-3 sebelum efektif: hitung ulang harga minimum semua SKU (`harga.js --profil`) dan siapkan usulan harga baru untuk disetujui user; H+3 & H+7: scan pesaing, cek trafik per SKU (`strategi.md` §2.1) |
 | H-2 akhir batch trial / kontrak | Putuskan lanjut/berhenti (Free Trial Promo XTRA auto-lanjut; langganan auto-renew) |
 | 7 hari setelah iklan baru dibuat | Akhir fase belajar → evaluasi pertama; setelah itu maks 1 perubahan/hari ≤20% |
 | 7 hari setelah saran "Optimasi Produk" muncul | Diterapkan otomatis bila tidak ditolak → tinjau |

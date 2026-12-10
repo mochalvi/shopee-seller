@@ -1,11 +1,15 @@
 // Shopee Seller Centre access over Chrome DevTools Protocol (Edge/Chrome started with --remote-debugging-port).
 // No npm deps: Node >= 22 (global fetch + WebSocket).
 // Read-only by design: api() refuses paths that look like mutations. Writes are done by the user in the UI.
+// Exit code: 3 sesi/captcha/browser, 4 toko salah/port terlarang, 5 rate limit (429), 6 ditolak guard baca-saja.
 const fs = require('fs');
 const path = require('path');
 
 const SC = 'https://seller.shopee.co.id';
-const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_(?!on_)|cancel|confirm|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal|toggle|switch|turn_o)/i;
+// confirm(?!ed)/bump(?!ed)/boost(?!_info): order_type=confirmed, get_bumped_product_list, get_boost_info adalah baca.
+const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_(?!on_)|cancel|confirm(?!ed)|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal|toggle|switch|turn_o|hide|archive|unlist|boost(?!_info)|bump(?!ed)|reply|withdraw|transfer|payout)/i;
+const HOSTS = new Set(['seller.shopee.co.id', 'shopee.co.id']);
+const tolak = (msg, exit = 6) => { throw Object.assign(new Error(msg), { exit }); };
 const READ_HINT = /(get|list|search|query|overview|metric|dashboard|detail|trend|info|count|config|check|status|summary|history|report|performance)/i;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -17,24 +21,36 @@ class Tab {
     const t = new Tab(ws);
     ws.onmessage = m => {
       const d = JSON.parse(m.data);
-      if (d.id && t.pending.has(d.id)) { t.pending.get(d.id)(d); t.pending.delete(d.id); }
+      if (d.id && t.pending.has(d.id)) { const p = t.pending.get(d.id); t.pending.delete(d.id); clearTimeout(p.t); p.r(d); }
       if (d.method) t.handlers.forEach(h => h(d));
     };
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('CDP websocket gagal: ' + wsUrl)); });
     return t;
   }
-  send(method, params = {}) {
-    return new Promise(r => { const i = ++this.id; this.pending.set(i, r); this.ws.send(JSON.stringify({ id: i, method, params })); });
+  send(method, params = {}, ms = 60000) {
+    return new Promise((r, j) => {
+      const i = ++this.id;
+      const t = setTimeout(() => { this.pending.delete(i); j(Object.assign(new Error(`CDP ${method} timeout ${ms / 1000} detik`), { exit: 3 })); }, ms);
+      this.pending.set(i, { r, t });
+      this.ws.send(JSON.stringify({ id: i, method, params }));
+    });
   }
   async eval(expr) {
     const d = await this.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     if (d.result?.exceptionDetails) throw new Error('eval: ' + JSON.stringify(d.result.exceptionDetails).slice(0, 400));
     return d.result?.result?.value;
   }
-  close() { try { this.ws.close(); } catch {} }
+  // Perintah yang belum dibalas dibuang tanpa reject: timer dibersihkan agar tidak ada rejection liar / proses tertahan.
+  close() { this.pending.forEach(p => clearTimeout(p.t)); this.pending.clear(); try { this.ws.close(); } catch {} }
+}
+
+// Port yang tidak boleh disentuh (mis. browser project lain): SHOPEE_FORBIDDEN_PORTS="9333,9444".
+function cekPort(port) {
+  if ((process.env.SHOPEE_FORBIDDEN_PORTS || '').split(',').map(s => s.trim()).filter(Boolean).includes(String(port))) tolak(`Port ${port} terlarang (SHOPEE_FORBIDDEN_PORTS).`, 4);
 }
 
 async function targets(port) {
+  cekPort(port);
   try { return await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); }
   catch { throw Object.assign(new Error(`Browser tidak jalan di port ${port}. Buka Edge/Chrome dengan --remote-debugging-port=${port} (lihat references/00-onboarding.md).`), { exit: 3 }); }
 }
@@ -46,35 +62,61 @@ async function seller(port) {
     const signin = (await targets(port)).some(x => x.url.includes('/account/signin'));
     throw Object.assign(new Error(signin ? 'Sesi habis: halaman login Seller Centre terbuka. Minta user login dulu.' : `Tidak ada tab ${SC} di port ${port}. Minta user membuka Seller Centre.`), { exit: 3 });
   }
-  return Tab.attach(t.webSocketDebuggerUrl);
+  const tab = await Tab.attach(t.webSocketDebuggerUrl);
+  tab.port = port;
+  return tab;
 }
 
-// Same-origin fetch from inside the logged-in page. SPC_CDS is read from the cookie and never returned/logged.
-async function api(tab, urlPath, { method = 'GET', body, query = {} } = {}) {
+// Guard baca-saja (fungsi murni): kembalikan path+query final yang akan di-fetch, atau throw exit 6.
+function cekPath(urlPath, method = 'GET', body, query = {}) {
   // Parse once, same as the browser will, so the guard checks the exact path that gets fetched.
   const u0 = new URL(urlPath, SC);
+  Object.entries(query).forEach(([k, v]) => u0.searchParams.set(k, v));
   // '%' could hide a write name from the checks below (del%65te); no read endpoint needs it.
-  if (u0.origin !== SC || u0.hash || u0.pathname.includes('%')) throw Object.assign(new Error(`Ditolak: ${urlPath} bukan path Seller Centre.`), { exit: 6 });
-  const p = u0.pathname, path = u0.pathname + u0.search;
+  if (u0.origin !== SC || u0.hash || u0.pathname.includes('%')) tolak(`Ditolak: ${urlPath} bukan path Seller Centre.`);
+  const p = u0.pathname;
+  let qs = '';
+  try { qs = decodeURIComponent(u0.search.replace(/\+/g, ' ')); } catch { tolak(`Ditolak: query ${p} tidak bisa didekode.`); }
+  if (/%[0-9a-f]{2}/i.test(qs)) tolak(`Ditolak: query ${p} ter-encode ganda.`);
   const last = p.split('/').filter(Boolean).pop() || '';
   const isReadName = /^(get|list|search|query|check|fetch|batch_get)/i.test(last) || READ_HINT.test(last);
   const gql = typeof body?.query === 'string' ? body.query : '';
-  const gqlQuery = last === 'gql' && /^\s*query\b/.test(gql) && !/\b(mutation|subscription)\b/i.test(gql);
-  if (!gqlQuery && p.split('/').some(seg => MUTATION.test(seg))) throw Object.assign(new Error(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`), { exit: 6 });
-  if (method !== 'GET' && !gqlQuery && !isReadName) throw Object.assign(new Error(`Ditolak: ${method} ${p} bukan endpoint baca.`), { exit: 6 });
+  const gqlQuery = last === 'gql' && method === 'POST' && /^\s*query\b/.test(gql) && !/\b(mutation|subscription)\b/i.test(gql);
+  if (last === 'gql' && !gqlQuery) tolak(`Ditolak: gql hanya boleh POST berisi query baca.`);
+  // Selalu dicek, juga untuk gql (segmen 'gql' sendiri tidak cocok MUTATION).
+  if (p.split('/').some(seg => MUTATION.test(seg)) || MUTATION.test(qs)) tolak(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`);
+  if (method !== 'GET' && !gqlQuery && !isReadName) tolak(`Ditolak: ${method} ${p} bukan endpoint baca.`);
+  return p + u0.search;
+}
+
+// Klasifikasi respons (fungsi murni): sesi habis/captcha -> exit 3, 429 -> exit 5.
+function cekRespons(p, res) {
+  if (res.status === 429) tolak(`429 pada ${p}: rate limit. Hentikan run, tunggu ${res.retryAfter || 'minimal 10 menit'}${res.retryAfter ? ' detik' : ''}, jangan retry beruntun.`, 5);
+  if (res.redirected && /signin|login|verify|captcha/i.test(res.url || '')) tolak(`Diarahkan ke ${res.url}: sesi habis / verifikasi / captcha. Minta user menyelesaikannya.`, 3);
+  if (res.status === 401 || res.status === 403) tolak(`${res.status} pada ${p} (sesi habis / butuh verifikasi).`, 3);
+  if (p.startsWith('/api/') && res.json === undefined) tolak(`${p} membalas non-JSON (status ${res.status}); kemungkinan halaman login/verifikasi.`, 3);
+}
+
+// Same-origin fetch from inside the logged-in page. SPC_CDS is read from the cookie and never returned/logged.
+// Hasil = JSON respons; properti non-enumerable _http = { status, redirected, url } (url tanpa SPC_CDS).
+async function api(tab, urlPath, { method = 'GET', body, query = {} } = {}) {
+  const path = cekPath(urlPath, method, body, query), p = new URL(path, SC).pathname;
   const expr = `(async () => {
     const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || '';
     const u = new URL(${JSON.stringify(path)}, location.origin);
-    Object.entries(${JSON.stringify(query)}).forEach(([k, v]) => u.searchParams.set(k, v));
     if (cds && !u.searchParams.has('SPC_CDS')) { u.searchParams.set('SPC_CDS', cds); u.searchParams.set('SPC_CDS_VER', '2'); }
     const r = await fetch(u, { method: ${JSON.stringify(method)}, credentials: 'include',
       headers: { 'content-type': 'application/json' }, body: ${body === undefined ? 'undefined' : JSON.stringify(JSON.stringify(body))} });
-    const text = await r.text();
-    try { return { status: r.status, json: JSON.parse(text) }; } catch { return { status: r.status, text: text.slice(0, 300) }; }
+    const text = await r.text(), ru = new URL(r.url || u);
+    ru.searchParams.delete('SPC_CDS'); ru.searchParams.delete('SPC_CDS_VER');
+    const meta = { status: r.status, redirected: r.redirected, url: ru.href, retryAfter: r.headers.get('retry-after') };
+    try { return { ...meta, json: JSON.parse(text) }; } catch { return { ...meta, text: text.slice(0, 300) }; }
   })()`;
   const res = await tab.eval(expr);
-  if (res.status === 401 || res.status === 403) throw Object.assign(new Error(`${res.status} pada ${p} (sesi habis / butuh verifikasi).`), { exit: 3 });
-  return res.json ?? res;
+  cekRespons(p, res);
+  const out = res.json ?? res;
+  if (out && typeof out === 'object') Object.defineProperty(out, '_http', { value: { status: res.status, redirected: res.redirected, url: res.url }, enumerable: false });
+  return out;
 }
 
 async function whoami(tab) {
@@ -83,16 +125,41 @@ async function whoami(tab) {
   return { shop_id: j.data.shop_id, nama: j.data.name, official_shop: j.data.official_shop, region: j.data.shop_region };
 }
 
+// Registri toko runtime: <SHOPEE_DATA_DIR|./shopee-data>/toko.json = {"<shop_id>": {"port": 9222, "label": "..."}}.
+// Fungsi murni terhadap file: port tercatat milik toko lain -> exit 4; port baru + shopId cocok -> dicatat.
+function cekRegistri(port, me, expectedShopId) {
+  const base = process.env.SHOPEE_DATA_DIR || path.join(process.cwd(), 'shopee-data'), file = path.join(base, 'toko.json');
+  const reg = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  if (expectedShopId && String(me.shop_id) !== String(expectedShopId)) tolak(`shop_id tidak cocok: login sebagai ${me.shop_id} (${me.nama}), diharapkan ${expectedShopId}.`, 4);
+  if (port == null) return reg;
+  const pemilik = Object.keys(reg).find(id => Number(reg[id]?.port) === Number(port));
+  if (pemilik && pemilik !== String(me.shop_id)) tolak(`Port ${port} tercatat milik toko ${pemilik} di ${file}, tetapi login sebagai ${me.shop_id}. Cek profil browser atau perbaiki toko.json.`, 4);
+  if (!pemilik && expectedShopId) {
+    reg[String(me.shop_id)] = { ...reg[String(me.shop_id)], port: Number(port), label: String(me.nama ?? '') };
+    fs.mkdirSync(base, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(reg, null, 2) + '\n');
+  }
+  return reg;
+}
+
 // Refuse to run against the wrong shop (two shops in two browser profiles is common).
 async function guard(tab, expectedShopId) {
   const me = await whoami(tab);
-  if (expectedShopId && String(me.shop_id) !== String(expectedShopId))
-    throw Object.assign(new Error(`shop_id tidak cocok: login sebagai ${me.shop_id} (${me.nama}), diharapkan ${expectedShopId}.`), { exit: 4 });
+  cekRegistri(tab.port, me, expectedShopId);
   return me;
+}
+
+// Hanya https ke host Shopee; selain itu throw exit 6.
+function cekUrlHalaman(url) {
+  let u; try { u = new URL(url); } catch { tolak(`URL tidak valid: ${url}`); }
+  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname) || u.username || u.password || u.port) tolak(`Ditolak: openPage hanya untuk https://seller.shopee.co.id atau https://shopee.co.id (${url}).`);
+  return u.href;
 }
 
 // Open a URL in a NEW tab, wait, return visible text + captured JSON responses whose URL matches `capture`. Read-only: no clicks.
 async function openPage(port, url, { wait = 7000, capture = null, maxChars = 20000 } = {}) {
+  cekUrlHalaman(url);
+  cekPort(port);
   const meta = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
   const tab = await Tab.attach(meta.webSocketDebuggerUrl);
   const hits = new Map(), bodies = [];
@@ -102,7 +169,7 @@ async function openPage(port, url, { wait = 7000, capture = null, maxChars = 200
       const u = hits.get(d.params.requestId);
       tab.send('Network.getResponseBody', { requestId: d.params.requestId }).then(r => {
         try { bodies.push({ url: u, json: JSON.parse(r.result.body) }); } catch {}
-      });
+      }).catch(() => {}); // tab bisa ditutup/timeout sebelum dibalas
     }
   });
   try {
@@ -137,4 +204,4 @@ function main(fn) {
   fn().catch(e => { console.error('ERROR: ' + e.message); process.exit(e.exit || 1); });
 }
 
-module.exports = { SC, Tab, targets, seller, api, whoami, guard, openPage, dataDir, args, sleep, main, MUTATION };
+module.exports = { SC, Tab, targets, seller, api, whoami, guard, openPage, dataDir, args, sleep, main, MUTATION, cekPath, cekRespons, cekRegistri, cekUrlHalaman, cekPort };

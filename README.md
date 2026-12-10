@@ -134,7 +134,7 @@ Details: [references/00-onboarding.md](references/00-onboarding.md).
 
 Claude replies in the language you write in (for example English or Indonesian).
 
-- "What selling price for 2-liter cooking oil gives me a net of Rp44.500?"
+- "What selling price for 2-liter cooking oil gives me a net of Rp40.000?"
 - "If I join the 5% voucher in 12.12, am I still profitable?"
 - "Which features are free to use for increasing sales?"
 - "Why did visitors drop this week?"
@@ -180,9 +180,9 @@ Business Insights data is only complete after about 09:00 WIB (Western Indonesia
 
 ```bash
 # harga dari target
-node $S/scripts/harga.js --kategori "Makanan & Minuman > Susu UHT" --gox --promo-xtra --qty 2 --target 10300
+node $S/scripts/harga.js --kategori "Makanan & Minuman > Susu UHT" --gox --promo-xtra --qty 2 --target 10000
 # bersih dari harga + diskon/voucher -> verdict
-node $S/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 44500 --harga 57799 --diskon-pct 5
+node $S/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 40000 --harga 52999 --diskon-pct 5
 # ukuran khusus, persen admin manual
 node $S/scripts/harga.js --admin 9 --gox-grup F --ukuran khusus --gox --qty 1 --target 114000 --harga 149699
 # semua produk di profil
@@ -208,7 +208,7 @@ Verdict: **LANJUT** (go) if net ≥ target · **TAHAN** (hold) if below target b
 ### `pesaing.js` — competitor scan
 
 ```bash
-node $S/scripts/pesaing.js --port 9222 --keywords "minyak goreng 2 liter;susu uht 189ml" [--sort sales|relevancy] [--harga-kita 57799]
+node $S/scripts/pesaing.js --port 9222 --keywords "minyak goreng 2 liter;susu uht 189ml" [--sort sales|relevancy] [--harga-kita 52999]
 ```
 
 The script opens the buyer search page in a new tab and records about 60 listings per keyword: shop, shop type (Official/Star+/Star/regular), price, package contents and price per unit, monthly units sold, rating, location, labels, and whether it is your listing. Results are appended to `shopee-data/<id>/pesaing/<tanggal>.csv`, along with a percentile summary. `--harga-kita` is your own price for comparison. Pause between runs and do not scan too many keywords at once. If a captcha appears, the script stops.
@@ -252,9 +252,9 @@ node --test $S/scripts/test.js
   "port": 9222,
   "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false },
   "produk": [
-    { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 57799,
+    { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 52999,
       "kategori": "Makanan & Minuman > Kebutuhan Memasak > Minyak", "ukuran": "biasa",
-      "admin": null, "gox_grup": null, "qty": 1, "target": 44500 }
+      "admin": null, "gox_grup": null, "qty": 1, "target": 40000 }
   ]
 }
 ```

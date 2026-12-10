@@ -48,5 +48,15 @@
     "video_xtra": { "pct": 3.0, "pct_jika_promo_xtra": 2.0, "cap": 20000, "catatan": "hanya pesanan dari Video" },
     "pph22": { "pct": 0.5, "catatan": "tidak dipungut bila orang pribadi omzet <= Rp500 jt dan Surat Pernyataan Omzet sudah diupload" },
     "mall_pembayaran": { "pct": 1.8, "cap": 50000 }
+  },
+  "vip_pembeli": {
+    "as_of": "2026-12-10",
+    "sumber": "laporan penjual [cek]",
+    "syarat": "hanya toko Promo XTRA",
+    "catatan": "Voucher ShopeeVIP: potongan ke pembeli per pesanan, dibiayai Shopee; TIDAK mengurangi bersih penjual. Tingkat dicek dari atas (min. belanja terbesar dulu).",
+    "tingkat": [
+      { "min_belanja": 50000, "pct": 20, "maks": 30000 },
+      { "min_belanja": 20000, "rp": 4000 }
+    ]
   }
 }

@@ -92,6 +92,21 @@ Format resmi: **Merek + Tipe/Spesifikasi + Model** (edu 16726). Untuk Google: Na
 
 Urutan foto yang disarankan: cover jelas → sisi/kemasan → label isi/komposisi/ED → ukuran (pembanding) → isi paket (jumlah unit terlihat) → cara kemas/proteksi → sertifikat/izin (bila ada).
 
+### 3.1 Gambar promosi harga (pelajaran lapangan 10-12-2026)
+
+Dipakai untuk foto ke-2/ke-3 (bukan cover bila produk ber-SSP) agar harga per pcs, grosir, dan hemat terlihat.
+
+1. **Angka dari kalkulator**, bukan perkiraan: `harga.js` untuk harga jual, tingkat grosir (rencana `--grosir 5,10,20`), dan bersih ≥ target. Simpan tabel angka bersama draf.
+2. **Generate dengan referensi gambar lama** milik toko: pertahankan logo, warna, tata letak; **hanya area harga yang diubah**. Jangan membuat logo/merek baru atau meniru toko lain.
+3. Isi yang disarankan:
+   - Harga per pcs + harga per pesanan (min. beli).
+   - **Tabel grosir**: `qty | harga/pcs | total` per tingkat (mis. 1 · 5–9 · 10–19 · 20+).
+   - **Harga setelah VIP** (hanya toko yang ikut Promo XTRA; aturan [cek] di `kampanye-subsidi.md` §4.1a): tunjukkan total yang melewati ambang Rp20rb / Rp50rb, mis. "Beli 6 = Rp21.000 → bayar Rp17.000 dengan voucher VIP". Tulis "s.d." / "dengan voucher VIP" agar tidak dianggap harga pasti.
+   - **Harga coret harus harga nyata** yang pernah berlaku (anti-markup, edu 7070); jangan mengarang harga coret.
+4. File: **JPG 1:1, 1024×1024 px, < 2 MB**; teks besar terbaca di layar HP; teks/grafis ≤25% area background (aturan di tabel atas).
+5. **Tunjukkan draf ke user** sebelum dipasang; pasang lewat `edit-produk-ui.md` §4 setelah izin.
+6. Saat harga/tarif/voucher berubah, gambar ikut diperbarui (gambar dengan harga lama = keluhan & retur). Catat tanggal pembuatan di nama file.
+
 ---
 
 ## 4. Atribut, kategori, deskripsi, variasi

@@ -132,7 +132,7 @@ Detail: [references/00-onboarding.md](references/00-onboarding.md).
 
 ## Contoh perintah ke Claude
 
-- "Berapa harga jual minyak 2 liter supaya bersih Rp44.500?"
+- "Berapa harga jual minyak 2 liter supaya bersih Rp40.000?"
 - "Kalau saya ikut voucher 5% di 12.12, masih untung?"
 - "Fitur apa saja yang gratis untuk menaikkan penjualan?"
 - "Kenapa pengunjung turun minggu ini?"
@@ -178,9 +178,9 @@ Data Business Insights baru lengkap setelah ±09:00 WIB.
 
 ```bash
 # harga dari target
-node $S/scripts/harga.js --kategori "Makanan & Minuman > Susu UHT" --gox --promo-xtra --qty 2 --target 10300
+node $S/scripts/harga.js --kategori "Makanan & Minuman > Susu UHT" --gox --promo-xtra --qty 2 --target 10000
 # bersih dari harga + diskon/voucher -> verdict
-node $S/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 44500 --harga 57799 --diskon-pct 5
+node $S/scripts/harga.js --kategori "Makanan & Minuman > Minyak" --gox --promo-xtra --qty 1 --target 40000 --harga 52999 --diskon-pct 5
 # ukuran khusus, persen admin manual
 node $S/scripts/harga.js --admin 9 --gox-grup F --ukuran khusus --gox --qty 1 --target 114000 --harga 149699
 # semua produk di profil
@@ -204,7 +204,7 @@ Verdict: **LANJUT** jika bersih ≥ target · **TAHAN** jika di bawah target tap
 ### `pesaing.js` — scan pesaing
 
 ```bash
-node $S/scripts/pesaing.js --port 9222 --keywords "minyak goreng 2 liter;susu uht 189ml" [--sort sales|relevancy] [--harga-kita 57799]
+node $S/scripts/pesaing.js --port 9222 --keywords "minyak goreng 2 liter;susu uht 189ml" [--sort sales|relevancy] [--harga-kita 52999]
 ```
 
 Skrip membuka halaman pencarian pembeli di tab baru dan mencatat ±60 listing per kata kunci: toko, jenis toko (Official/Star+/Star/reguler), harga, isi kemasan dan harga per isi, terjual per bulan, rating, lokasi, label, serta apakah itu listingmu. Hasilnya ditambahkan ke `shopee-data/<id>/pesaing/<tanggal>.csv`, disertai ringkasan persentil. Beri jeda dan jangan scan terlalu banyak kata kunci sekaligus. Kalau muncul captcha, skrip berhenti.
@@ -246,9 +246,9 @@ node --test $S/scripts/test.js
   "port": 9222,
   "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false },
   "produk": [
-    { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 57799,
+    { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 52999,
       "kategori": "Makanan & Minuman > Kebutuhan Memasak > Minyak", "ukuran": "biasa",
-      "admin": null, "gox_grup": null, "qty": 1, "target": 44500 }
+      "admin": null, "gox_grup": null, "qty": 1, "target": 40000 }
   ]
 }
 ```
