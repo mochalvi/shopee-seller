@@ -54,7 +54,9 @@ test('guard api() menolak bypass', async () => {
   await tolak({ path: '/api/x/get_list/../delete_item' });                 // dot-segment
   await tolak({ path: '/api/x/delete_item#/get_list' });                   // fragment
   await tolak({ path: 'https://evil.example/api/get_list' });              // origin lain
-  await tolak({ path: '/api/x/get_and_delete' });                          // prefix get tidak membebaskan
+  await tolak({ path: '/api/x/get_and_delete' });
+  await tolak({ path: '/api/x/del%65te_item' });                          // percent-encoding
+  await tolak({ path: '/api/delete/get_list' });                           // kata tulis di segmen tengah                          // prefix get tidak membebaskan
   await tolak({ path: '/api/x/toggle_status', opt: { method: 'POST' } });   // toggle bukan baca
   await tolak({ path: '/api/gql', opt: { method: 'POST', body: { query: 'query{a} mutation{b}' } } });
 });

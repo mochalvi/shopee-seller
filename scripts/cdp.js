@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SC = 'https://seller.shopee.co.id';
-const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_|cancel|confirm|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal|toggle|switch|turn_o)/i;
+const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_(?!on_)|cancel|confirm|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal|toggle|switch|turn_o)/i;
 const READ_HINT = /(get|list|search|query|overview|metric|dashboard|detail|trend|info|count|config|check|status|summary|history|report|performance)/i;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -53,13 +53,14 @@ async function seller(port) {
 async function api(tab, urlPath, { method = 'GET', body, query = {} } = {}) {
   // Parse once, same as the browser will, so the guard checks the exact path that gets fetched.
   const u0 = new URL(urlPath, SC);
-  if (u0.origin !== SC || u0.hash) throw Object.assign(new Error(`Ditolak: ${urlPath} bukan path Seller Centre.`), { exit: 6 });
+  // '%' could hide a write name from the checks below (del%65te); no read endpoint needs it.
+  if (u0.origin !== SC || u0.hash || u0.pathname.includes('%')) throw Object.assign(new Error(`Ditolak: ${urlPath} bukan path Seller Centre.`), { exit: 6 });
   const p = u0.pathname, path = u0.pathname + u0.search;
   const last = p.split('/').filter(Boolean).pop() || '';
   const isReadName = /^(get|list|search|query|check|fetch|batch_get)/i.test(last) || READ_HINT.test(last);
   const gql = typeof body?.query === 'string' ? body.query : '';
   const gqlQuery = last === 'gql' && /^\s*query\b/.test(gql) && !/\b(mutation|subscription)\b/i.test(gql);
-  if (!gqlQuery && MUTATION.test(last)) throw Object.assign(new Error(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`), { exit: 6 });
+  if (!gqlQuery && p.split('/').some(seg => MUTATION.test(seg))) throw Object.assign(new Error(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`), { exit: 6 });
   if (method !== 'GET' && !gqlQuery && !isReadName) throw Object.assign(new Error(`Ditolak: ${method} ${p} bukan endpoint baca.`), { exit: 6 });
   const expr = `(async () => {
     const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || '';
