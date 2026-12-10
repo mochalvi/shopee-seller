@@ -1,0 +1,52 @@
+{
+  "as_of": "2026-12-10",
+  "catatan": "Tarif Shopee Indonesia untuk penjual Non-Mall (Non-Star = Star = Star+). Persen dihitung dari harga setelah diskon/voucher yang ditanggung penjual; cap = batas Rp per kuantitas (per pcs). Cek ulang tiap bulan: edu 3489, 15965, 27684, 18196.",
+  "sumber": {
+    "ringkasan_biaya": "https://seller.shopee.co.id/edu/article/3489 (01-12-2026)",
+    "admin_kategori": "https://seller.shopee.co.id/edu/article/15965 (16-11-2026)",
+    "gox": "https://seller.shopee.co.id/edu/article/27684 (01-12-2026)",
+    "gox_pengguna_iklan": "https://seller.shopee.co.id/edu/article/27370 (11-09-2026)",
+    "promo_xtra": "https://seller.shopee.co.id/edu/article/18196 (20-10-2026)",
+    "biaya_proses": "https://seller.shopee.co.id/edu/article/25787 (16-11-2026)",
+    "pph22": "https://seller.shopee.co.id/edu/article/27810 (04-12-2026)",
+    "umk_50": "https://seller.shopee.co.id/edu/article/28672 (28-10-2026)"
+  },
+  "biaya_proses_per_pesanan": 1250,
+  "admin_kategori": [
+    { "pola": "^(?!.*(Bumbu|Kaldu)).*(Instan|Siap Saji)", "admin": 9.0, "label": "Makanan Instan" },
+    { "pola": "Roti|Kue", "admin": 9.0, "label": "Roti & Kue" },
+    { "pola": "Es Krim|Telur", "admin": 6.5, "label": "Es Krim / Telur" },
+    { "pola": "Susu Formula", "admin": 6.75, "label": "Susu Formula (Ibu & Bayi) [cek]" },
+    { "pola": "Susu|Yoghurt|Yogurt|Krimer|Mentega|Keju|Tahu", "admin": 8.25, "label": "Susu & Olahan" },
+    { "pola": "Permen|Cokelat|Coklat", "admin": 9.5, "label": "Permen / Cokelat" },
+    { "pola": "Makanan Ringan|Biskuit|Keripik|Kacang", "admin": 10.0, "label": "Makanan Ringan" },
+    { "pola": "Minuman|Kopi|Teh|Air Mineral|Kalengan|Hampers|Parsel", "admin": 9.5, "label": "Minuman / Kalengan / Hampers" },
+    { "pola": "Bahan Baking|Tepung|Bahan Pokok|Beras|Mi(e)? Kering|Pasta|Biji|Kebutuhan Memasak|Minyak|Gula|Garam|Kecap|Bumbu|Kaldu|Makanan Segar|Beku|Sarapan|Selai|Sereal|Madu", "admin": 6.75, "label": "Bahan Pokok / Kebutuhan Memasak / Segar" },
+    { "pola": "Makanan (&|dan) Minuman", "admin": 9.5, "label": "Makanan & Minuman Lainnya" }
+  ],
+  "admin_kategori_catatan": "shortcut: baru kategori Makanan & Minuman yang dipetakan; kategori lain isi `admin` manual di profil (lihat Kalkulator Biaya SC atau references/biaya.md).",
+  "gox": {
+    "berlaku_mulai": "2026-12-01",
+    "biasa": { "A": 1.5, "B": 5.0, "C": 6.5, "D": 8.5, "E": 9.0, "F": 9.5, "G": 10.5, "H": 11.0 },
+    "khusus": { "A": 3.5, "B": 7.0, "C": 8.5, "D": 10.5, "E": 11.0, "F": 11.5, "G": 12.5, "H": 13.0 },
+    "biasa_pengguna_iklan": { "A": 1.0, "B": 4.5, "C": 5.0, "D": 7.0, "E": 7.5, "F": 8.0, "G": 8.5, "H": 9.0 },
+    "khusus_pengguna_iklan": { "A": 3.0, "B": 6.5, "C": 7.0, "D": 9.0, "E": 9.5, "F": 10.0, "G": 10.5, "H": 11.0 },
+    "cap": { "biasa": 60000, "khusus": 80000 },
+    "syarat_pengguna_iklan": "biaya iklan bersih >= 4% penjualan 30 hari",
+    "ukuran_khusus": "berat >= 5 kg ATAU salah satu sisi >= 60 cm ATAU volume >= 20.000 cm3 (tag produk is_bulky_item)",
+    "grup_kategori": [
+      { "pola": "Makanan (&|dan) Minuman", "grup": "F" },
+      { "pola": "Ibu (&|dan) Bayi", "grup": "E" },
+      { "pola": "Kesehatan|Perawatan|Kecantikan", "grup": "E" },
+      { "pola": "Handphone|Komputer|Laptop", "grup": "A" }
+    ]
+  },
+  "program": {
+    "promo_xtra": { "pct": 4.5, "cap": 60000 },
+    "promo_xtra_plus": { "pct": 6.5, "cap": 80000 },
+    "live_xtra": { "pct": 3.0, "pct_jika_promo_xtra": 2.0, "cap": 20000, "catatan": "hanya pesanan dari Live" },
+    "video_xtra": { "pct": 3.0, "pct_jika_promo_xtra": 2.0, "cap": 20000, "catatan": "hanya pesanan dari Video" },
+    "pph22": { "pct": 0.5, "catatan": "tidak dipungut bila orang pribadi omzet <= Rp500 jt dan Surat Pernyataan Omzet sudah diupload" },
+    "mall_pembayaran": { "pct": 1.8, "cap": 50000 }
+  }
+}

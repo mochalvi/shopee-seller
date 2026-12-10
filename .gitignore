@@ -1,0 +1,4 @@
+shopee-data/
+.edge-profiles/
+node_modules/
+*.log

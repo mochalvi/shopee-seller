@@ -1,0 +1,63 @@
+# Onboarding: analisa toko pertama kali
+
+Tugas pertama setelah skill dipasang, dan sebelum saran apa pun untuk toko baru. Urutan:
+
+## 1. Siapkan browser yang sudah login
+
+Skrip membaca Seller Centre lewat browser Chromium (Edge/Chrome) yang dibuka dengan port debugging. Satu toko = satu profil browser = satu port.
+
+```powershell
+$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+Start-Process $edge -ArgumentList '--user-data-dir="<folder-project>\.edge-profiles\toko1"','--remote-debugging-port=9222','--no-first-run','https://seller.shopee.co.id/'
+```
+
+- User login sendiri di jendela itu (termasuk OTP/captcha). Login tersimpan di profil untuk run berikutnya.
+- Cek: `Invoke-RestMethod http://127.0.0.1:9222/json/version`.
+- Browser bawaan agen/otomasi sering kena captcha Shopee — pakai browser asli dengan profil terpisah.
+- Jangan pernah mengisi password/OTP untuk user.
+
+## 2. Kenali toko
+
+```bash
+node <skill>/scripts/analisa-toko.js --port 9222
+```
+
+Run pertama tanpa `--shop` untuk mengetahui shop_id; catat **shop_id ↔ port** (mis. di CLAUDE.md project). Run berikutnya selalu pakai `--shop <shop_id>` supaya tidak salah toko.
+
+Hasil:
+- `shopee-data/<shop_id>/laporan/analisa-<tanggal>.md` — laporan lengkap + temuan MERAH/KUNING.
+- `shopee-data/<shop_id>/profil.json` — program aktif + semua produk/variasi dengan kategori, harga, ukuran (biasa/khusus).
+- `shopee-data/<shop_id>/snapshots/<tanggal>.json` — data mentah untuk perbandingan berikutnya.
+
+Data Business Insights baru lengkap setelah ±09:00 WIB; sebelum itu sebagian metrik bisa kosong.
+
+## 3. Lengkapi profil bersama user
+
+Tanyakan dan isi di `profil.json` (jangan menebak):
+
+| Field | Arti | Catatan |
+|---|---|---|
+| `produk[].target` | uang bersih per pcs yang ingin diterima (HPP + untung) | wajib untuk verdict harga/promo |
+| `produk[].qty` | min. beli per pesanan | biaya proses Rp1.250 dibagi qty |
+| `produk[].admin`, `gox_grup` | isi bila kategori belum dipetakan di `data/tarif.json` | cek Kalkulator Biaya SC |
+| `program.pph22` | true bila PPh 22 0,5% masih dipungut | false bila Surat Pernyataan Omzet sudah diupload |
+| `program.umk` | true bila insentif UMK 50% admin aktif | |
+| `program.iklan_gox` | true bila biaya iklan bersih ≥ 4% penjualan 30 hari | tarif GOX lebih rendah |
+| anggaran iklan, kapasitas packing/hari, siapa membalas chat | konteks strategi | simpan di `catatan` |
+
+Lalu `node <skill>/scripts/harga.js --profil shopee-data/<id>/profil.json` untuk tabel harga vs target.
+
+## 4. Sampaikan hasil
+
+Format jawaban ke user:
+1. **Status toko** dalam 3–5 baris (penjualan 30 hari, tren 7 hari, konversi, kesehatan/Star).
+2. **Temuan MERAH** (tenggat hari ini, risiko penalti/Star, stok 0 live, harga di bawah target) — masing-masing dengan aksi dan siapa yang mengerjakan.
+3. **3 peluang tercepat** urut tuas: gratis → subsidi → komisi → berbayar ([strategi.md](strategi.md)).
+4. **Pesaing** untuk 2–3 produk utama (`pesaing.js`).
+5. **Pertanyaan** yang menghalangi keputusan (target, anggaran, kapasitas).
+6. Usulan ritme pengingat ([ritme-kerja.md](ritme-kerja.md)).
+
+## 5. Setelah onboarding
+
+- Jalankan ulang `analisa-toko.js` minimal mingguan dan sebelum keputusan kampanye; bandingkan dengan snapshot sebelumnya.
+- Simpan keputusan penting user (target, anggaran, program yang diikuti) di `profil.json` → `catatan`.
