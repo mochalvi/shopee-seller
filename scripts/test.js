@@ -47,3 +47,14 @@ test('cdp menolak endpoint tulis', () => {
   assert.ok(MUTATION.test('update_item'));
   assert.ok(!MUTATION.test('get_rating_dashboard'));
 });
+
+test('guard api() menolak bypass', async () => {
+  const { api } = require('./cdp');
+  const tolak = p => assert.rejects(api(null, p.path, p.opt), e => e.exit === 6, JSON.stringify(p));
+  await tolak({ path: '/api/x/get_list/../delete_item' });                 // dot-segment
+  await tolak({ path: '/api/x/delete_item#/get_list' });                   // fragment
+  await tolak({ path: 'https://evil.example/api/get_list' });              // origin lain
+  await tolak({ path: '/api/x/get_and_delete' });                          // prefix get tidak membebaskan
+  await tolak({ path: '/api/x/toggle_status', opt: { method: 'POST' } });   // toggle bukan baca
+  await tolak({ path: '/api/gql', opt: { method: 'POST', body: { query: 'query{a} mutation{b}' } } });
+});

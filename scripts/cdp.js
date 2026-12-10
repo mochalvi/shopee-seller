@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 
 const SC = 'https://seller.shopee.co.id';
-const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_|cancel|confirm|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal)/i;
-const READ_HINT = /(get|list|search|query|overview|metric|dashboard|detail|trend|info|count|config|check|toggle|status|setting|summary|history|report|performance)/i;
+const MUTATION = /(create|update|delete|remove|submit|register|join|quit|edit|save|set_|_set|add_|cancel|confirm|top_?up|enable|disable|apply|upload|send|publish|activate|stop|pause|resume|nominat|enroll|bind|claim|accept|reject|appeal|toggle|switch|turn_o)/i;
+const READ_HINT = /(get|list|search|query|overview|metric|dashboard|detail|trend|info|count|config|check|status|summary|history|report|performance)/i;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -51,15 +51,19 @@ async function seller(port) {
 
 // Same-origin fetch from inside the logged-in page. SPC_CDS is read from the cookie and never returned/logged.
 async function api(tab, urlPath, { method = 'GET', body, query = {} } = {}) {
-  const p = urlPath.split('?')[0];
+  // Parse once, same as the browser will, so the guard checks the exact path that gets fetched.
+  const u0 = new URL(urlPath, SC);
+  if (u0.origin !== SC || u0.hash) throw Object.assign(new Error(`Ditolak: ${urlPath} bukan path Seller Centre.`), { exit: 6 });
+  const p = u0.pathname, path = u0.pathname + u0.search;
   const last = p.split('/').filter(Boolean).pop() || '';
   const isReadName = /^(get|list|search|query|check|fetch|batch_get)/i.test(last) || READ_HINT.test(last);
-  const gqlQuery = last === 'gql' && /^\s*query\b/.test(body?.query || '');
-  if (!gqlQuery && MUTATION.test(last) && !/^(get|list|search|query|check|fetch)/i.test(last)) throw Object.assign(new Error(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`), { exit: 6 });
+  const gql = typeof body?.query === 'string' ? body.query : '';
+  const gqlQuery = last === 'gql' && /^\s*query\b/.test(gql) && !/\b(mutation|subscription)\b/i.test(gql);
+  if (!gqlQuery && MUTATION.test(last)) throw Object.assign(new Error(`Ditolak: ${p} tampak seperti aksi tulis. Lakukan lewat UI dengan persetujuan user.`), { exit: 6 });
   if (method !== 'GET' && !gqlQuery && !isReadName) throw Object.assign(new Error(`Ditolak: ${method} ${p} bukan endpoint baca.`), { exit: 6 });
   const expr = `(async () => {
     const cds = (document.cookie.match(/SPC_CDS=([^;]+)/) || [])[1] || '';
-    const u = new URL(${JSON.stringify(urlPath)}, location.origin);
+    const u = new URL(${JSON.stringify(path)}, location.origin);
     Object.entries(${JSON.stringify(query)}).forEach(([k, v]) => u.searchParams.set(k, v));
     if (cds && !u.searchParams.has('SPC_CDS')) { u.searchParams.set('SPC_CDS', cds); u.searchParams.set('SPC_CDS_VER', '2'); }
     const r = await fetch(u, { method: ${JSON.stringify(method)}, credentials: 'include',
