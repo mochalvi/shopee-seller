@@ -127,10 +127,12 @@ In Claude Code, just ask:
 The skill always starts with a **shop analysis** (rule 0 in `SKILL.md`). Steps:
 
 1. `analisa-toko.js` reads the shop and writes `shopee-data/<shop_id>/profil.json`, a snapshot, and a report.
-2. Claude asks for the **net target per pcs** (COGS + profit) and the minimum purchase quantity for the main products, then saves them in `profil.json`.
-3. Claude reports the shop status, MERAH (red) findings (deadlines today, penalty/Star risk, zero stock, prices below target), the 3 quickest opportunities, the position against competitors, and questions you need to answer.
+2. Claude asks for the **net target per pcs** (COGS + profit), the **COGS per pcs** (`hpp`, needed for ad break-even), and the minimum purchase quantity for the main products, confirms the **shop type** (Mall / Star+ / Star / Non-Star), then saves them in `profil.json`.
+3. Claude reports the shop type and **shop stage**, the shop status, MERAH (red) findings (deadlines today, penalty/Star risk, zero stock, prices below target), the 3 quickest opportunities, the position against competitors, and questions you need to answer.
 
 Details: [references/00-onboarding.md](references/00-onboarding.md).
+
+**No shop yet?** Just ask (for example *"I want to start selling on Shopee"*): Claude consults from [references/toko-baru.md](references/toko-baru.md) §2 without a browser or analysis. **New shop with few or no orders:** the analysis still runs; the report shows `Tahap toko: nol/awal/tumbuh` (stage: zero/early/growing) and advice follows the 0 → 10 → 100 order playbook in `toko-baru.md`. An older shop with < 10 orders per 30 days is stage `sepi` (quiet): treated as a sales drop, with all alarms on.
 
 ## Example prompts to Claude
 
@@ -159,9 +161,9 @@ Run from the project folder. `S=.claude/skills/shopee-seller`. Every script prin
 | `price-ledger.js` | Daily price ledger per variation → lowest 7/14/30-day reference prices for campaigns | `bangun` · `lihat` · `dampak` |
 | `kampanye.js` | Campaigns & subsidies (nomination stays with you) | `kolektor` · `tenggat` · `guard` · `pola` · `ght` · `nominasi-pintar` · `fs-slots` |
 | `kesehatan.js` | Account health, Star/Star+, penalty points, chat, ratings | `snapshot` · `star` · `chat` · `rating` · `pulih` |
-| `operasional.js` | Orders: ship-by/auto-cancel deadlines, returns, export history | `tenggat-kirim` · `retur` · `ekspor` |
+| `operasional.js` | Orders: ship-by/auto-cancel deadlines, returns, export history, Multi-Warehouse / Fulfilled by Shopee + stock per location | `tenggat-kirim [--multi-gudang]` · `retur` · `ekspor` · `gudang` |
 | `insight.js` | KPIs, product diagnosis, keywords, promo-tool audit, broadcast, review prizes, daily alarm | `kpi` · `diagnosis` · `kata-kunci` · `promo-audit` · `broadcast` · `review-prize` · `alarm` |
-| `iklan.js` | Shopee Ads: snapshot, **top-up preflight**, break-even, change guard, budget, Hemat GOX, weekly | `snapshot` · `preflight` · `bep` · `ubah` · `modal` · `hemat-gox` · `mingguan` |
+| `iklan.js` | Shopee Ads: snapshot, **top-up preflight**, break-even, change guard, budget, Hemat GOX, weekly | `snapshot` · `preflight` · `bep [--shop <id>]` (break-even for all products from `hpp` in the profile) · `ubah` · `modal` · `hemat-gox` · `mingguan` |
 | `affiliate.js` | Affiliate (AMS) commission math, status, conversions, Live/Video content | `komisi` · `status` · `konversi` · `konten` |
 | `keuangan.js` | Payout reconciliation, fee-article monitoring, programs & free trials | `rekon` · `tarif-sync` · `program` |
 | `pesaing.js` | Competitor scan per keyword | see below |
@@ -272,17 +274,21 @@ Offline tests with synthetic data only.
   "shop_id": 123456789,
   "nama": "Toko Contoh",
   "port": 9222,
-  "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false },
+  "tipe_toko": "Star",
+  "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false, "mall": false },
   "produk": [
     { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 52999,
       "kategori": "Makanan & Minuman > Kebutuhan Memasak > Minyak", "ukuran": "biasa",
-      "admin": null, "gox_grup": null, "qty": 1, "target": 40000 }
+      "admin": null, "gox_grup": null, "qty": 1, "target": 40000, "hpp": 36000 }
   ]
 }
 ```
 
 - `target` = the **net amount per pcs** you want to receive (COGS + profit). You fill this in.
 - `qty` = minimum purchase per order. The Rp1.250 processing fee is divided across this qty.
+- `hpp` = COGS per pcs including packaging (a number or text such as `"13.000"`). Needed for ad break-even (`iklan.js bep --shop <id>`); without a valid `hpp` the top-up preflight always blocks. A row `{ "item_id": 111, "hpp": 36000 }` without `model_id` applies to every variation of that product.
+- `tipe_toko` = `Mall` / `Star+` / `Star` / `Non-Star`. The API can only raise the type to Mall and never lowers what you entered; Star+ is not readable from the API, so enter it yourself. Mall shops also set `"mall_sejak": "YYYY-MM-DD"` (start of Mall status, for the 60-day Mall monitoring rubric) and get no Star advice.
+- One warehouse is the default. If you ship from several warehouses, run `operasional.js gudang`; when Multi-Warehouse is active, deadlines are split per warehouse (`tenggat-kirim --multi-gudang`).
 - `admin`/`gox_grup` only need to be filled in if the category is not yet mapped in `data/tarif.json`.
 - Set `program.pph22` to `true` if PPh 22 is still being withheld (the Surat Pernyataan Omzet, the turnover statement letter, has not been uploaded).
 
@@ -305,6 +311,7 @@ The reference files are written in Indonesian.
 | File | Contents |
 |---|---|
 | [00-onboarding.md](references/00-onboarding.md) | First analysis steps |
+| [toko-baru.md](references/toko-baru.md) | Prospective sellers & new shops: stages, 0 → 10 → 100 orders, first ads |
 | [klasifikasi-fitur.md](references/klasifikasi-fitur.md) | ~150 Seller Centre features: fee label, who pays, purpose |
 | [biaya.md](references/biaya.md) | All fee components, price formula, examples |
 | [alat-promo.md](references/alat-promo.md) | Self-serve promo tools, stacking rules, margin traps |

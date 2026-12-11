@@ -1,6 +1,6 @@
-# Playbook per Kategori (Shopee Indonesia, non-Mall)
+# Playbook per Kategori (Shopee Indonesia: Non-Star, Star, Star+, Mall)
 
-as_of: 2026-12-10 · Biaya admin: edu 15965 (16-11-2026), **Non-Star = Star = Star+**. Grup GOX: edu 7216 (03-12-2026) & 27684 (01-12-2026), tarif baru berlaku non-Mall **1-12-2026**, Mall 1-1-2027. Mall: admin ±1,7 poin lebih tinggi + biaya pembayaran 1,8% (maks Rp50rb/qty).
+as_of: 2026-12-11 · Biaya admin: edu 15965 (16-11-2026), **Non-Star = Star = Star+**; Mall memakai tabel admin sendiri (tidak selalu lebih mahal, lihat `biaya.md` §Mall) + biaya pembayaran 1,8% (maks Rp50rb/qty, edu 6756). Grup GOX: edu 7216 (03-12-2026) & 27684 (01-12-2026), tarif baru berlaku non-Mall **1-12-2026**, Mall 1-1-2027. Angka "Admin"/"Total %" di §1 = **Non-Mall**; toko Mall baca §10.
 Tabel resmi memakai sel rowspan → beberapa subkategori bisa salah baca; **selalu verifikasi di Kalkulator Biaya SC** sebelum menetapkan harga. Margin tipikal = sumber sekunder (blog alat penjual), keyakinan **rendah**.
 
 ---
@@ -122,3 +122,22 @@ Jebakan:
 ## 9. Makanan ringan & frozen
 - Makanan ringan (10% + F ≈ 24%): paket mix, hampers musiman (Ramadan, Natal, akhir tahun), Live, Pilih Lokal & insentif UMK untuk camilan produksi sendiri (bukan pangan siap saji).
 - Frozen/segar (6,75% + F): hanya layak bila pengiriman instan/sameday & area lokal; bersaing langsung dengan kanal belanja instan supermarket; izin edar & rantai dingin wajib.
+
+---
+
+## 10. Toko Mall (semua kategori)
+
+Tipe toko terdeteksi otomatis oleh `analisa-toko.js` (`profil.json` → `tipe_toko: "Mall"`, `program.mall: true`, dari `shop_info.official_shop` [cek: belum dibuktikan pada toko Mall nyata]). Dengan `program.mall`, `harga.js --profil`, laporan analisa, dan BEP `iklan.js` otomatis memakai biaya Mall.
+
+| Aspek | Mall | Sumber |
+|---|---|---|
+| Admin | Tabel admin Mall per kategori (`tarif.json` → `mall.admin_kategori`, 2,5–11,7%); bisa lebih rendah dari Non-Mall (mis. Makanan Instan 7,20 vs 9,00) | edu 15965 |
+| Biaya pembayaran | +1,8% per pesanan, maks Rp50.000/qty, semua kategori | edu 6756 |
+| GOX | Tarif & pemetaan grup lama s.d. 31-12-2026, baru mulai 1-1-2027 | edu 27684 |
+| Total % | admin Mall + 1,8% + GOX + Promo XTRA (bila ikut) + Rp1.250/pesanan → hitung `harga.js --kategori "L1 > L2 > L3" --mall`; banding dengan Non-Mall: `--banding-segmen` | `biaya.md` |
+| Syarat yang memengaruhi playbook | Semua produk 100% original + HAKI (kelas 35 untuk nama toko); produk aktif ≥10; produk PO <5%; **Instant & Instant Prioritas wajib untuk seluruh produk** (ukuran/berat barang besar perlu dicek ke kurir instan [cek]) | edu 27339 |
+| Kesehatan | Bukan ambang Star: pemantauan 60 hari pertama chat ≥60%, poin <2, penilaian ≥4,4 (rubrik `kesehatan-akun.md` §1.3). Tidak ada "kejar Star" untuk Mall | edu 27339 |
+| Imitasi | Terbukti imitasi → refund 2× ke pembeli + dikeluarkan dari Mall | edu 27339 |
+
+- Aturan lintas kategori §0 (ukuran khusus, SKU murah, cap per qty, larangan voucher Live/Video per kategori) tetap berlaku untuk Mall.
+- Kategori berizin (BPOM/SPP-IRT, Kemenkes, Postel, SNI) wajib dokumen saat daftar Mall (edu 27339); playbook per kategori di §2–9 tetap dipakai untuk tuas penjualan.

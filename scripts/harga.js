@@ -32,7 +32,7 @@ Mode:
   --ruang                         diskon tambahan maksimum (% dan Rp) dengan bersih >= target; dengan --min-belanja
                                   ditampilkan rentang aman (voucher hilang saat subtotal < min. belanja)
   --ams-maks                      komisi AMS maksimum yang masih >= target
-  --roas [--hpp <Rp/pcs>]         ROAS impas iklan (tanpa HPP: iklan menghabiskan seluruh bersih)
+  --roas [--hpp <Rp/pcs>]         ROAS impas iklan (tanpa HPP: iklan menghabiskan seluruh bersih); --profil memakai "hpp" tiap baris (--hpp eksplisit menang)
   --banding-segmen                Non-Mall vs Mall × kombinasi GOX/Promo XTRA/XTRA+/Live/Video untuk --harga dan/atau --target
                                   (Mall butuh --kategori atau --admin-mall <persen>)
   --toleransi <%> (default 5)  --json
@@ -94,8 +94,9 @@ function nilai(p, prog) {
   if (a.ruang) o.ruang_diskon = f.ruangDiskon({ ...st, target });
   if (a['ams-maks']) o.ams_maks_pct = f.amsMaks({ ...st, target });
   if (a.roas) {
-    const hpp = num(a.hpp), gmv = harga - h.diskon; // ROAS dihitung dari harga setelah diskon toko
+    const hpp = num(a.hpp) ?? (p.hpp == null || p.hpp === '' ? undefined : num(p.hpp)), gmv = harga - h.diskon; // ROAS dari harga setelah diskon toko; --hpp eksplisit menang atas hpp baris profil
     const x = v => (v === Infinity ? 'tidak ada (bersih <= HPP/target, iklan pasti rugi)' : v);
+    if (hpp != null && !(hpp >= 0)) throw new Error(`hpp tidak valid untuk "${p.nama || 'harga'}" (isi angka Rp per pcs, mis. 13000)`);
     o.roas = { bep: x(f.roasBep(gmv, h.bersih, hpp ?? 0)), hpp: hpp ?? null };
     if (target != null) o.roas.jaga_target = x(f.roasBep(gmv, h.bersih, target));
     o.roas.catatan = hpp == null

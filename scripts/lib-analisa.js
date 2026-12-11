@@ -3,8 +3,11 @@
 const f = require('./fees');
 
 const SCHEMA_VERSION = 2;
-// Ambang kriteria Star (references/kesehatan-akun.md §1.1). Bukan untuk Mall.
+// Ambang kriteria Star (references/kesehatan-akun.md §1.1). Toko Mall dinilai dengan MALL (§1.3), bukan ambang ini.
 const STAR = { pesanan: 20, penjualan: 20e6, pembeli: 10 };
+// Pemantauan Mall 60 hari pertama (edu 27339): chat ≥60%, poin <2, penilaian ≥4,4, produk aktif ≥10, PO <5%.
+const MALL = { chat: 60, poin: 2, rating: 4.4, produk: 10 };
+const TIPE = ['Mall', 'Star+', 'Star', 'Non-Star'];
 const KATA_TERLARANG = /\b(promo|ori|original|100% asli|dijamin asli|termurah|murah banget|gratis ongkir|diskon|best seller|hot item)\b/i;
 const SIMBOL = /[{}~$^<>!*#;]|\p{Extended_Pictographic}/u;
 const PENGUNJUNG_TINGGI = 100; // pengunjung 30 hari per produk
@@ -14,6 +17,15 @@ const rp = v => (v == null ? '–' : f.rp(v));
 const ok = x => x && !x._error;
 // Angka metrik yang sah: null/undefined, sentinel mydata -1000000 ("tidak ada data") dan negatif = tidak diketahui (bukan 0).
 const nilaiAda = x => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
+
+// Tahap toko (references/toko-baru.md §1) dari snapshot: is_new_shop (get_shop_metric), pesanan 30 hari, umur = produk live tertua.
+// shortcut: umur = create_time produk tertua (detik); toko lama yang membuat ulang semua listing terbaca muda -> is_new_shop didahulukan.
+function tahap(S, sekarang = Date.now()) {
+  const t = (S.produk || []).map(p => Number(p.create_time)).filter(x => x > 0);
+  const umur_hari = t.length ? Math.floor((sekarang / 1000 - Math.min(...t)) / 86400) : null;
+  const pesanan_30 = ok(S.tren) ? S.tren.d30?.pesanan ?? null : null;
+  return { ...require('./operasional').tahapToko({ is_new_shop: S.toko?.is_new_shop ?? null, pesanan_30, umur_hari }), umur_hari };
+}
 
 // Snapshot tanpa schema_version = versi 1 (sebelum 2026-12). v2 menambah `diambil` (ISO) dan `promo.berakhir`.
 function migrasi(S) {
@@ -35,22 +47,48 @@ function redaksi(S) {
   return S.pesanan ? { ...S, pesanan: bersih(S.pesanan) } : S;
 }
 
-// Draf profil dari snapshot; isian user di profil lama (target, qty, admin, gox_grup, sku, catatan, program) tidak ditimpa.
+// Tipe toko dari data yang sudah dibaca analisa-toko: shop_info.official_shop (true = Mall [cek: belum dibuktikan pada toko
+// Mall nyata, toko uji Star non-Mall = false]) dan shop_performance/index.shop_performance_ps_status (2 = Star aktif, terbukti di toko uji).
+// API hanya boleh MENAIKKAN ke Mall: isian user Mall (tipe_toko "Mall" / program.mall true) tidak diturunkan oleh official_shop false/kosong.
+// Star+ tidak terbaca di endpoint ini [cek]: isian user "Star+" dipertahankan selama API masih Star (atau kode ps belum dikenal).
+// Kode ps 0/1 = Non-Star [cek: belum diverifikasi pada toko non-Star nyata]; kode lain / data hilang -> tipe di profil lama, atau null.
+function tipeToko(S, lama = {}) {
+  const lamaTipe = lama.program?.mall === true ? 'Mall' : TIPE.includes(lama.tipe_toko) ? lama.tipe_toko : null;
+  if (S.toko?.official_shop === true || lamaTipe === 'Mall') return 'Mall';
+  const ps = ok(S.kesehatan) ? S.kesehatan.status_star_ps : undefined;
+  if (ps == null) return lamaTipe;
+  if (Number(ps) === 2) return lamaTipe === 'Star+' ? 'Star+' : 'Star';
+  if (Number(ps) === 0 || Number(ps) === 1) return 'Non-Star';
+  return lamaTipe;
+}
+
+// Catatan [cek] bila tipe Mall hanya dari isian user (API tidak mengonfirmasi official_shop=true).
+const catatanMall = (S, prof) => prof.tipe_toko === 'Mall' && S.toko?.official_shop !== true
+  ? `[cek] API official_shop=${S.toko?.official_shop ?? 'kosong'}, tipe Mall dari isian user.` : '';
+
+// Draf profil dari snapshot; isian user di profil lama (target, qty, admin, gox_grup, hpp, sku, catatan, program) tidak ditimpa.
+// program.mall & tipe_toko ikut deteksi API (Mall memakai tabel admin Mall + biaya pembayaran di fees.js).
+// hpp = modal per pcs (Rp) untuk BEP iklan; baris tanpa model_id di profil lama (`{item_id, hpp}`) = hpp produk, diwariskan ke semua variasinya.
 function buatProfil(S, lama = {}) {
   const progAktif = Object.fromEntries((ok(S.program) ? S.program : []).filter(p => p.aktif).map(p => [p.nama, true]));
+  const tipe = tipeToko(S, lama);
   const prof = {
-    shop_id: S.toko.shop_id, nama: S.toko.nama, port: S.port,
-    program: { gox: false, promo_xtra: false, promo_xtra_plus: false, pph22: false, umk: false, iklan_gox: false, ...lama.program, ...progAktif },
-    catatan: lama.catatan || 'Isi `target` (uang bersih per pcs yang diinginkan) dan `qty` (min. beli per pesanan) per baris. pph22/umk/iklan_gox diisi user.',
+    shop_id: S.toko.shop_id, nama: S.toko.nama, port: S.port, tipe_toko: tipe,
+    program: { gox: false, promo_xtra: false, promo_xtra_plus: false, pph22: false, umk: false, iklan_gox: false, mall: false, ...lama.program, ...progAktif },
+    catatan: lama.catatan || 'Isi `target` (uang bersih per pcs yang diinginkan), `qty` (min. beli per pesanan) dan `hpp` (modal per pcs, untuk BEP iklan) per baris. pph22/umk/iklan_gox diisi user.',
     produk: [],
   };
+  prof.program.mall = tipe === 'Mall'; // selaras dengan tipe_toko (isian Mall sudah dipertahankan oleh tipeToko)
+  if (lama.mall_sejak) prof.mall_sejak = lama.mall_sejak; // isian user: tanggal mulai status Mall (rubrik pemantauan 60 hari)
   const lamaKey = new Map((Array.isArray(lama.produk) ? lama.produk : []).map(p => [`${p.item_id}:${p.model_id ?? ''}`, p]));
   for (const p of S.produk || []) {
     const rows = p.models.length > 1 ? p.models.map(m => ({ model_id: m.id, nama: `${p.nama} [${m.nama}]`, harga: m.harga, ukuran: m.bulky || p.bulky ? 'khusus' : 'biasa' }))
       : [{ model_id: p.models[0]?.id ?? null, nama: p.nama, harga: p.harga_min, ukuran: p.bulky ? 'khusus' : 'biasa' }];
     for (const r of rows) {
-      const old = lamaKey.get(`${p.id}:${r.model_id ?? ''}`) || {};
-      prof.produk.push({ item_id: p.id, ...r, kategori: p.kategori, admin: old.admin ?? null, gox_grup: old.gox_grup ?? null, qty: old.qty ?? p.min_beli ?? 1, target: old.target ?? null, ...(old.sku ? { sku: old.sku } : {}) });
+      // Baris tanpa model_id (`{item_id, target, hpp, ...}`) = isian per produk, diwariskan ke variasi yang belum diisi sendiri.
+      const old = lamaKey.get(`${p.id}:${r.model_id ?? ''}`) || {}, ind = lamaKey.get(`${p.id}:`) || {};
+      const hpp = old.hpp ?? ind.hpp ?? null;
+      prof.produk.push({ item_id: p.id, ...r, kategori: p.kategori, admin: old.admin ?? ind.admin ?? null, gox_grup: old.gox_grup ?? ind.gox_grup ?? null, qty: old.qty ?? ind.qty ?? p.min_beli ?? 1, target: old.target ?? ind.target ?? null, hpp, ...(old.bep != null ? { bep: old.bep } : {}), ...(old.sku ?? ind.sku ? { sku: old.sku ?? ind.sku } : {}) });
     }
   }
   return prof;
@@ -113,12 +151,28 @@ function nilai(S0, profil, opsi = {}) {
   const prof = profil || buatProfil(S);
   const T = [];
   const add = (lvl, teks) => T.push({ lvl, teks });
+  const th = tahap(S, sekarang);
+  // Toko muda tahap nol/awal: alarm volume & hari tanpa pesanan wajar -> INFO (bukan KUNING). Toko lama sepi tetap KUNING.
+  const lvVol = th.tekan_alarm ? 'INFO' : 'KUNING';
 
+  const mall = !!(S.toko?.official_shop || prof.program?.mall || prof.tipe_toko === 'Mall');
+  // Rubrik Mall (edu 27339) = pemantauan 60 hari PERTAMA setelah masuk Mall: MERAH bila mall_sejak (isian user) <= 60 hari;
+  // selain itu KUNING [cek] (belum ada sumber bahwa ambang tetap berlaku setelah 60 hari).
+  const mallBaru = !!prof.mall_sejak && (sekarang - Date.parse(prof.mall_sejak)) / 864e5 <= 60;
+  const lvM = mallBaru ? 'MERAH' : 'KUNING';
+  const tagM = `pemantauan Mall 60 hari pertama, edu 27339${mallBaru ? '' : '; umur status Mall tidak diketahui/lewat 60 hari, isi mall_sejak di profil [cek]'}`;
   const K = S.kesehatan;
   if (ok(K)) {
-    if (K.poin_penalti >= 3) add('MERAH', `Poin penalti ${K.poin_penalti} (tier sanksi mulai 3).`); else if (K.poin_penalti >= 2) add('KUNING', `Poin penalti ${K.poin_penalti}: satu pelanggaran lagi = sanksi; Star+ butuh <2.`);
-    if (K.chat_dibalas && !K.chat_dibalas.lulus) add('MERAH', `Chat dibalas ${K.chat_dibalas.nilai}% < target ${K.chat_dibalas.target}% (syarat Star). Balas semua chat <12 jam.`);
-    if (K.rating_target && K.rating < K.rating_target) add('MERAH', `Rating ${K.rating?.toFixed(2)} < ${K.rating_target}.`);
+    const rt = K.rating > 0 ? K.rating : null; // 0/null = belum ada penilaian (toko baru), bukan rating buruk
+    if (K.poin_penalti >= 3) add('MERAH', `Poin penalti ${K.poin_penalti} (tier sanksi mulai 3).`);
+    else if (mall && K.poin_penalti >= MALL.poin) add(lvM, `Poin penalti ${K.poin_penalti}: Mall wajib <${MALL.poin} (${tagM}).`);
+    else if (K.poin_penalti >= 2) add('KUNING', `Poin penalti ${K.poin_penalti}: satu pelanggaran lagi = sanksi; Star+ butuh <2.`);
+    const cd = K.chat_dibalas;
+    // Di bawah batas Mall: teks memuat "pemantauan Mall" agar tidak dibuang dedup next-actions.
+    if (mall && cd && cd.nilai < MALL.chat) add(lvM, `Chat dibalas ${cd.nilai}% < ${MALL.chat}% (${tagM})${!cd.lulus ? `; juga < target Kesehatan Toko ${cd.target}%` : ''}. Balas semua chat <12 jam.`);
+    else if (cd && !cd.lulus) add(mall ? 'KUNING' : 'MERAH', `Chat dibalas ${cd.nilai}% < target ${cd.target}% (${mall ? `Kesehatan Toko; batas Mall ${MALL.chat}%` : 'syarat Star'}). Balas semua chat <12 jam.`);
+    if (mall && rt != null && rt < MALL.rating) add(lvM, `Rating ${rt.toFixed(2)} < ${MALL.rating} (${tagM})${K.rating_target && rt < K.rating_target ? `; juga < target ${K.rating_target}` : ''}.`);
+    else if (rt != null && K.rating_target && rt < K.rating_target) add(mall ? 'KUNING' : 'MERAH', `Rating ${rt.toFixed(2)} < ${K.rating_target}${mall ? ` (Kesehatan Toko; batas Mall ${MALL.rating})` : ''}.`);
     if (K.masa_kemas && !K.masa_kemas.lulus) add('MERAH', `Masa pengemasan ${K.masa_kemas.nilai} > target ${K.masa_kemas.target} hari.`);
     if (K.ulasan_buruk_belum_dibalas) add('KUNING', `${K.ulasan_buruk_belum_dibalas} ulasan buruk belum dibalas.`);
   }
@@ -129,18 +183,21 @@ function nilai(S0, profil, opsi = {}) {
   let star = null, aov = null;
   if (ok(tr)) {
     if (tr.d7_sebelumnya.pengunjung && tr.d7.pengunjung / tr.d7_sebelumnya.pengunjung < 0.7) add('KUNING', `Pengunjung 7 hari turun ${Math.round((1 - tr.d7.pengunjung / tr.d7_sebelumnya.pengunjung) * 100)}% vs 7 hari sebelumnya.`);
-    if (tr.hari_tanpa_pesanan_7 >= 3) add('KUNING', `${tr.hari_tanpa_pesanan_7} dari 7 hari terakhir tanpa pesanan.`);
-    if (!S.toko?.official_shop) {
+    if (tr.hari_tanpa_pesanan_7 >= 3) add(lvVol, `${tr.hari_tanpa_pesanan_7} dari 7 hari terakhir tanpa pesanan.`);
+    if (!mall) {
       const laju = x => Math.round((x || 0) * 30 / 7);
       const lulus = (pes, jual, beli) => (pes >= STAR.pesanan || jual >= STAR.penjualan) && beli >= STAR.pembeli;
       star = { kini: { pesanan: tr.d30.pesanan, penjualan: tr.d30.penjualan, pembeli: tr.d30.pembeli }, laju: { pesanan: laju(tr.d7.pesanan), penjualan: laju(tr.d7.penjualan), pembeli: laju(tr.d7.pembeli) } };
       star.lulus_kini = lulus(star.kini.pesanan, star.kini.penjualan, star.kini.pembeli);
       star.lulus_laju = lulus(star.laju.pesanan, star.laju.penjualan, star.laju.pembeli);
-      if (!star.lulus_kini) add('KUNING', `Volume 30 hari belum memenuhi Star: ${tr.d30.pesanan} pesanan / ${rp(tr.d30.penjualan)}, ${tr.d30.pembeli} pembeli (butuh ≥${STAR.pesanan} pesanan atau ≥${rp(STAR.penjualan)}, dan ≥${STAR.pembeli} pembeli).`);
+      if (!star.lulus_kini) add(lvVol, `Volume 30 hari belum memenuhi Star: ${tr.d30.pesanan} pesanan / ${rp(tr.d30.penjualan)}, ${tr.d30.pembeli} pembeli (butuh ≥${STAR.pesanan} pesanan atau ≥${rp(STAR.penjualan)}, dan ≥${STAR.pembeli} pembeli).`);
       else if (!star.lulus_laju) add('KUNING', `Volume 30 hari lulus Star, tapi laju 7 hari terakhir (≈${star.laju.pesanan} pesanan, ${star.laju.pembeli} pembeli per 30 hari) menuju gagal.`);
     }
     if (tr.d30.pesanan) aov = tr.d30.penjualan / tr.d30.pesanan;
   }
+
+  // Rubrik Mall: produk aktif ≥10 (produk PO <5% dan Instant wajib tidak terbaca di snapshot ini [cek]).
+  if (mall && Array.isArray(S.produk) && S.produk.length < MALL.produk) add(lvM, `Produk aktif ${S.produk.length} < ${MALL.produk} (syarat Mall, ${tagM}).`);
 
   // ---------- Produk ----------
   const listing = new Map();
@@ -180,7 +237,7 @@ function nilai(S0, profil, opsi = {}) {
   // ---------- Harga vs target ----------
   const cekHarga = (prof.produk || []).map(r => {
     try {
-      const komp = f.komponen({ admin: r.admin, kategori: r.kategori, goxGrup: r.gox_grup, ukuran: r.ukuran, gox: prof.program.gox, promoXtra: prof.program.promo_xtra, promoXtraPlus: prof.program.promo_xtra_plus, pph22: prof.program.pph22, umk: prof.program.umk, iklanGox: prof.program.iklan_gox });
+      const komp = f.komponen({ admin: r.admin, kategori: r.kategori, goxGrup: r.gox_grup, ukuran: r.ukuran, mall: !!prof.program.mall, gox: prof.program.gox, promoXtra: prof.program.promo_xtra, promoXtraPlus: prof.program.promo_xtra_plus, pph22: prof.program.pph22, umk: prof.program.umk, iklanGox: prof.program.iklan_gox });
       const h = f.hitung({ harga: r.harga, qty: r.qty, komp });
       const o = { nama: r.nama, qty: r.qty, harga: r.harga, bersih: h.bersih, target: r.target, pct: komp.reduce((s, k) => s + k.pct, 0) };
       if (r.target != null) { o.rek = f.hargaUntuk({ target: r.target, qty: r.qty, komp }); o.verdict = f.verdict(h.bersih, r.target); if (o.verdict !== 'LANJUT') add(o.verdict === 'TOLAK' ? 'MERAH' : 'KUNING', `Harga di bawah target: "${r.nama}" bersih ${f.rp(h.bersih)} < ${f.rp(r.target)} → naikkan ke ${f.rp(o.rek)}.`); }
@@ -194,8 +251,10 @@ function nilai(S0, profil, opsi = {}) {
   L.push(`# Analisa toko: ${S.toko.nama} (#${S.toko.shop_id})`, '', `Data per ${S.tanggal || 'tanggal tidak diketahui'} (port ${S.port}). Dibuat oleh scripts/analisa-toko.js — read-only.`, '');
   if (!(umurJam >= 0)) L.push('> **BASI?**: umur data tidak diketahui (snapshot tanpa tanggal). Ambil ulang sebelum mengambil keputusan.', '');
   else if (umurJam > 24) L.push(`> **BASI**: data diambil ${Math.floor(umurJam)} jam lalu. Ambil ulang sebelum mengambil keputusan.`, '');
+  L.push(`Tipe toko: ${prof.tipe_toko || (mall ? 'Mall' : 'tidak diketahui [cek]')}${mall ? ' — dinilai dengan rubrik Mall (references/kesehatan-akun.md §1.3), harga memakai admin Mall + biaya pembayaran.' : ''}${catatanMall(S, prof) ? ' ' + catatanMall(S, prof) : ''}`, '');
+  L.push(`Tahap toko: ${th.tahap}${th.umur_hari != null ? ` (produk tertua ${th.umur_hari} hari)` : ''}${S.toko?.is_new_shop != null ? `, is_new_shop ${S.toko.is_new_shop}` : ''} → ${th.rujukan}.`, '');
   L.push('## Temuan (urut prioritas)', '');
-  for (const lvl of ['MERAH', 'KUNING']) for (const t of T.filter(x => x.lvl === lvl)) L.push(`- **${lvl}** ${t.teks}`);
+  for (const lvl of ['MERAH', 'KUNING', 'INFO']) for (const t of T.filter(x => x.lvl === lvl)) L.push(`- **${lvl}** ${t.teks}`);
   if (!T.length) L.push('- Tidak ada temuan otomatis.');
   if (opsi.sebelumnya) {
     const d = beda(migrasi(opsi.sebelumnya), S);
@@ -215,7 +274,7 @@ function nilai(S0, profil, opsi = {}) {
   } else L.push(`- Tren: ${tr?._error}`, '');
   const st = S.sumber_trafik;
   if (ok(st)) L.push(`Sumber penjualan 30 hari: kartu produk ${pct(st.product_card_ratio || 0)}, live ${pct(st.live_ratio || 0)}, video ${pct(st.video_ratio || 0)}, affiliate ${pct(st.affiliate_ratio || 0)}, iklan ${pct(st.paid_ads_ratio || 0)}.`, '');
-  if (ok(K)) L.push(`Kesehatan: poin penalti ${K.poin_penalti}, chat dibalas ${K.chat_dibalas?.nilai ?? '–'}% (target ${K.chat_dibalas?.target ?? '–'}%), rating ${K.rating?.toFixed(2)}, masa kemas ${K.masa_kemas?.nilai ?? '–'} hari, ulasan 30 hari ${K.ulasan_30} (tingkat ulasan ${K.tingkat_ulasan != null ? pct(K.tingkat_ulasan) : '–'}).`, '');
+  if (ok(K)) L.push(`Kesehatan: poin penalti ${K.poin_penalti}, chat dibalas ${K.chat_dibalas?.nilai ?? '–'}% (target ${K.chat_dibalas?.target ?? '–'}%), rating ${K.rating > 0 ? K.rating.toFixed(2) : "belum ada"}, masa kemas ${K.masa_kemas?.nilai ?? '–'} hari, ulasan 30 hari ${K.ulasan_30} (tingkat ulasan ${K.tingkat_ulasan != null ? pct(K.tingkat_ulasan) : '–'}).`, '');
   L.push(`Program aktif: ${S.program?._error || (S.program || []).filter(p => p.aktif).map(p => `${p.nama} (sejak ${p.sejak})`).join(', ') || 'tidak ada'}.`);
   L.push(`Promo toko aktif: ${!P ? '–' : P._error || `voucher ${P.voucher_aktif.length}, paket ${P.paket_aktif.length}, kombo ${P.kombo_aktif}, diskon ${P.diskon_aktif}, voucher ikuti toko ${P.voucher_ikuti_toko}, flash sale toko ${P.flash_sale_toko}`}.`);
   L.push(`Iklan: saldo ${rp(S.iklan?.saldo)}. Pesanan perlu dikirim: ${S.pesanan?.perlu_dikirim ?? '–'}.`, '');
@@ -243,7 +302,7 @@ function nilai(S0, profil, opsi = {}) {
   }
   const errs = [S.tren, S.sumber_trafik, S.kesehatan, S.program, S.promo, S.iklan, S.pesanan, S.kampanye, S.performa_error && { _error: S.performa_error }].filter(x => x?._error).map(x => x._error);
   if (errs.length) L.push('', '## Data yang gagal diambil', '', ...errs.map(e => '- ' + e));
-  return { temuan: T, laporan_md: L.join('\n') + '\n', cekHarga, listing: Object.fromEntries(listing) };
+  return { temuan: T, laporan_md: L.join('\n') + '\n', cekHarga, listing: Object.fromEntries(listing), tahap: th };
 }
 
 // Snapshot pembanding: hanya nama file YYYY-MM-DD.json yang lebih awal dari `sebelum` (juga YYYY-MM-DD[.json]).
@@ -254,4 +313,4 @@ function pilihSnapshotSebelumnya(namaFile, sebelum) {
   return (namaFile || []).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x) && x.slice(0, 10) < tgl).sort().pop() || null;
 }
 
-module.exports = { SCHEMA_VERSION, STAR, nilaiAda, pilihSnapshotSebelumnya, migrasi, redaksi, buatProfil, kualitasListing, beda, nilai };
+module.exports = { SCHEMA_VERSION, STAR, MALL, TIPE, tipeToko, catatanMall, tahap, nilaiAda, pilihSnapshotSebelumnya, migrasi, redaksi, buatProfil, kualitasListing, beda, nilai };

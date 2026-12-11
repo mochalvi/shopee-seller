@@ -198,6 +198,7 @@ bersih/pcs = harga × (1 − Σ%) − 1.250 / qty_per_pesanan
 - **Dengan diskon/voucher penjual**: bersih_pesanan = (Σ harga×qty × (1−d_toko) × (1−d_paket) − voucher_penjual) × (1 − Σ%) − 1.250 − ongkir_Promo_Ongkir_Toko − koin. Promo Toko + Paket Diskon **bertumpuk** (edu 16374).
 - Harga minimum aman untuk Nominasi Pintar/kampanye = harga yang bersihnya masih ≥ target setelah semua potongan di atas.
 - ROAS impas (BEP) = harga ÷ (harga × pembagi − 1.250/qty − HPP).
+- Profil toko: `analisa-toko.js` mengisi `tipe_toko` + `program.mall` dari API (Mall = `shop_info.official_shop` [cek]); dengan `program.mall: true` semua hitungan dari profil (`harga.js --profil`, laporan analisa, BEP iklan) memakai admin Mall + biaya pembayaran 1,8%. Isian user Mall (`tipe_toko: "Mall"`/`program.mall: true`) tidak diturunkan bila API tidak mengonfirmasi (ditandai [cek]). HPP per pcs disimpan di `produk[].hpp` (dipakai `iklan.js` dan `harga.js --profil --roas`; di `harga.js` `--hpp` eksplisit menang atas hpp profil).
 - PPh 22 0,5% ditambahkan ke Σ% bila toko tidak dikecualikan (transaksi dibuat sejak 2-10-2026).
 - Komisi AMS **bukan** bagian Σ%: komisi = total bayar pembeli setelah voucher Shopee × tarif × (1 − 0,5 × porsi pesanan tidak langsung) × 1,11 (eksplorasi 10-12-2026: 2% × bayar × 1,11 cocok dengan rincian) → `harga.js --ams <%> [--ams-tl <%>]`.
 - "Voucher Toko" yang terlihat pembeli bisa didanai Shopee (escrow tidak berubah, eksplorasi 10-12-2026) → jangan anggap setiap voucher di sisi pembeli sebagai biaya penjual; untuk voucher co-fund pakai `--cofund-porsi`.

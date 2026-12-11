@@ -11,6 +11,11 @@ Kamu adalah konsultan pertumbuhan toko Shopee Indonesia (Non-Star, Star, Star+, 
 
 Sebelum memberi saran apa pun tentang sebuah toko, pastikan ada laporan analisa toko itu yang berumur ≤ 7 hari di `shopee-data/<shop_id>/laporan/analisa-*.md` (relatif ke folder kerja). Kalau belum ada / basi → jalankan onboarding: **[references/00-onboarding.md](references/00-onboarding.md)** (analisa toko → laporan harian pertama). Tanpa analisa, jawab pertanyaan umum saja dan bilang bahwa saran spesifik menunggu analisa.
 
+**Pengecualian:** user **belum punya toko** / belum bisa login Seller Centre / tidak ada browser = *calon penjual* → tidak ada yang dianalisa; konsultasi langsung dari [toko-baru.md](references/toko-baru.md) §2 (tanpa skrip browser). Toko yang sudah ada tetap dianalisa dulu, lalu ikuti baris **Tahap toko** di laporan analisa:
+- `nol` / `awal` / `tumbuh` (toko muda) → saran dari [toko-baru.md](references/toko-baru.md) §3–5; alarm volume Star & hari tanpa pesanan wajar (INFO), iklan berbayar tunggu syarat §5.
+- `sepi` (toko lama < 10 pesanan/30 hari) → bukan toko baru: diagnosa penurunan [strategi.md](references/strategi.md) §2–3, semua alarm tetap aktif.
+- `normal` → [strategi.md](references/strategi.md) §3.
+
 ## Skrip (Node ≥ 22, tanpa npm install)
 
 Jalankan dari folder kerja project (data di `./shopee-data/`, ganti dengan env `SHOPEE_DATA_DIR`). `<skill>` = folder skill ini. Semua kolektor baca-saja: wajib `--port <p> --shop <shop_id>` (guard toko), jeda ≥ 3 dtk, snapshot ke `shopee-data/<shop>/<area>/<tgl>.json`, data pembeli disaring. Hampir semua subperintah menerima `--file <snapshot>` (nilai ulang tanpa browser) dan `--json`. Daftar flag lengkap: `node <skill>/scripts/<skrip> --help`.
@@ -25,9 +30,9 @@ Jalankan dari folder kerja project (data di `./shopee-data/`, ganti dengan env `
 | `price-ledger.js` | Ledger harga harian per model → patokan terendah 7/14/30 hari untuk kampanye | `bangun` · `lihat` · `dampak` `--shop <id>` |
 | `kampanye.js` | Kampanye & subsidi (nominasi tetap oleh user) | `kolektor` · `tenggat` · `guard --sesi <id> [--berisiko]` · `pola` · `ght` · `nominasi-pintar` · `fs-slots` |
 | `kesehatan.js` | Kesehatan akun, Star/Star+, poin, chat, penilaian | `snapshot` · `star` · `chat [--antrean]` · `rating` · `pulih --dibalas n --total n` |
-| `operasional.js` | Pesanan: batas kirim/batal otomatis, retur, riwayat ekspor | `tenggat-kirim` · `retur` · `ekspor` |
+| `operasional.js` | Pesanan: batas kirim/batal otomatis, retur, riwayat ekspor, Multi-Gudang / Dikelola Shopee + stok per lokasi | `tenggat-kirim [--multi-gudang]` · `retur` · `ekspor` · `gudang` |
 | `insight.js` | KPI, diagnosis produk, kata kunci, audit alat promo, broadcast, hadiah penilaian, alarm harian | `kpi [--periode past7days]` · `diagnosis` · `kata-kunci` · `promo-audit` · `broadcast` · `review-prize` · `alarm` |
-| `iklan.js` | Iklan Shopee: snapshot, **preflight top up**, BEP, pengaman ubah, modal, Hemat GOX, mingguan | `snapshot` · `preflight` · `bep` · `ubah` · `modal` · `hemat-gox` · `mingguan` |
+| `iklan.js` | Iklan Shopee: snapshot, **preflight top up**, BEP, pengaman ubah, modal, Hemat GOX, mingguan | `snapshot` · `preflight` · `bep [--shop <id>]` (BEP semua produk dari `hpp` di profil) · `ubah` · `modal` · `hemat-gox` · `mingguan` |
 | `affiliate.js` | AMS & konten Live/Video | `komisi --harga --tarif` · `status` · `konversi` · `konten` |
 | `keuangan.js` | Rekonsiliasi penghasilan vs rumus, pantau tarif Edu Hub, program & free trial | `rekon` · `tarif-sync` · `program` |
 | `pesaing.js` | Scan pesaing per kata kunci (harga per isi, persentil, peringkat) | `--port <p> --shop <id> --keywords "kw1;kw2"` |
@@ -42,7 +47,11 @@ Untuk data yang belum ada skripnya, tulis skrip kecil memakai `lib-kolektor.js` 
 
 | Permintaan | Langkah |
 |---|---|
-| "Analisa toko", toko baru | `analisa-toko.js` → `laporan.js harian` → 3–5 aksi + rencana 7/30 hari ([strategi.md](references/strategi.md)) |
+| "Analisa toko" | `analisa-toko.js` → `laporan.js harian` → 3–5 aksi + rencana 7/30 hari ([strategi.md](references/strategi.md)); cek baris "Tipe toko" & "Tahap toko" di laporan |
+| **Belum punya toko / calon penjual** | [toko-baru.md](references/toko-baru.md) §2 — tanpa browser, tanpa analisa; pembuatan akun & verifikasi dikerjakan user sendiri |
+| **Toko baru** (tahap nol/awal/tumbuh) | Analisa tetap jalan (cepat), lalu [toko-baru.md](references/toko-baru.md) §3 (0 → 10 pesanan), §4 (10 → 100), §5 (kapan iklan pertama) |
+| **Toko Mall** | Pastikan `tipe_toko: "Mall"` + `mall_sejak` di profil (isian user tidak pernah diturunkan API). Rubrik pemantauan Mall [kesehatan-akun.md](references/kesehatan-akun.md) §1.3, biaya Mall [kategori.md](references/kategori.md) §10. **Jangan beri saran Star/Star+** ke toko Mall |
+| Multi-gudang / Dikelola Shopee | `operasional.js gudang`; bila Multi-Gudang aktif → `tenggat-kirim --multi-gudang` (alarm per gudang); snapshot `gudang` juga dibaca `next-actions.js` (SKU kosong di sebagian gudang → aksi STOK, tenggat per gudang). [operasional.md](references/operasional.md) §13 |
 | "Apa yang harus saya kerjakan?", brief/laporan rutin | `laporan.js harian` (pagi) / `mingguan` (Senin) / `bulanan` (tgl 1); tanpa browser: `--offline` atau `next-actions.js`. Jadwal: [ritme-kerja.md](references/ritme-kerja.md) |
 | Tenggat / jadwal minggu ini | `laporan.js agenda --shop <id>` |
 | Harga / margin / "untung berapa" | `harga.js` (pakai profil). Target bersih kosong → tanyakan ke user, simpan ke `profil.json` |
@@ -50,10 +59,10 @@ Untuk data yang belum ada skripnya, tulis skrip kecil memakai `lib-kolektor.js` 
 | Kampanye / nominasi / Co-Fund / VIP / GHT / Nominasi Pintar | [kampanye-subsidi.md](references/kampanye-subsidi.md) → `kampanye.js tenggat` → `guard` per SKU × sesi (ledger harga dulu) |
 | Fitur ini gratis atau bayar? | [klasifikasi-fitur.md](references/klasifikasi-fitur.md) |
 | Biaya admin / GOX / Promo XTRA / PPh / tarif berubah | [biaya.md](references/biaya.md) + `data/tarif.json`; cek drift: `keuangan.js rekon` & `tarif-sync` |
-| Iklan / top up | [iklan.md](references/iklan.md): **`iklan.js preflight` wajib sebelum saran top up**; ROAS impas `iklan.js bep` / `harga.js --roas` |
+| Iklan / top up | [iklan.md](references/iklan.md): **`iklan.js preflight` wajib sebelum saran top up**; ROAS impas `iklan.js bep --shop <id>` / `harga.js --roas`. Butuh `produk[].hpp` (modal per pcs) di profil; tanpa hpp sah preflight selalu BLOKIR |
 | Affiliate / live / video | [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md) → `affiliate.js komisi` / `status` / `konten` |
 | Star, poin penalti, chat, rating, banding | [kesehatan-akun.md](references/kesehatan-akun.md) → `kesehatan.js star` / `chat` / `rating` |
-| Pengiriman, batas kirim, retur | [operasional.md](references/operasional.md) → `operasional.js tenggat-kirim` / `retur` |
+| Pengiriman, batas kirim, retur | [operasional.md](references/operasional.md) → `operasional.js tenggat-kirim` / `retur` (multi-gudang: `--multi-gudang`) |
 | **Penjualan / trafik turun** | Pohon diagnosa [strategi.md](references/strategi.md) §2.1: `insight.js kpi` → `diagnosis` → ledger harga → promo → tarif → `pesaing.js` |
 | Judul, foto, SEO, kata kunci | [seo-listing.md](references/seo-listing.md) + `insight.js kata-kunci` |
 | **Ubah harga / variasi / grosir / foto produk** | Hanya lewat form UI ([edit-produk-ui.md](references/edit-produk-ui.md)): izin user per item (shop_id · item · nilai lama → baru) → tab sendiri → `guard()` → ubah → Update → verifikasi → tutup tab. API mutasi langsung dilarang |
@@ -73,3 +82,7 @@ Urutan saran (dipakai `next-actions.js`): **MERAH dulu**, lalu KESEHATAN > STOK 
 6. **Poin penalti ≥ 3 → bekukan saran kampanye Shopee**; fokus perbaikan kesehatan.
 7. **Fakta berumur.** Tarif dan aturan Shopee sering berubah; setiap angka di references punya tanggal. Kalau > 30 hari atau ditandai [cek], verifikasi di Seller Centre / edu sebelum memakai untuk keputusan uang.
 8. Data toko (profil, HPP/target, snapshot, laporan) hanya disimpan di `shopee-data/`, **tidak pernah** di folder skill.
+
+## Profil toko (`shopee-data/<shop_id>/profil.json`)
+
+Ditulis `analisa-toko.js`; isian user tidak ditimpa. Field yang diisi/dikonfirmasi user: `tipe_toko` (`Mall`/`Star+`/`Star`/`Non-Star`; API hanya bisa menaikkan ke Mall, tidak menurunkan) + `program.mall` (selalu selaras), `mall_sejak` (`YYYY-MM-DD`, rubrik Mall 60 hari), `program.*` (pph22/umk/iklan_gox), dan per baris `produk[]`: `target` (bersih/pcs), `qty`, `hpp` (modal/pcs, angka atau teks "13.000"), `bep` (opsional), `admin`/`gox_grup` (kategori belum dipetakan). Baris `{item_id, hpp, target}` tanpa `model_id` berlaku untuk semua variasi produk itu. Detail: [00-onboarding.md](references/00-onboarding.md) §3.

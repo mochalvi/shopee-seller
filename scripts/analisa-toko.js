@@ -4,7 +4,7 @@
 //   node analisa-toko.js --dari-snapshot <file.json> [--profil <profil.json>]   (offline, tanpa browser, tidak menulis file)
 // Menulis ke <cwd>/shopee-data/<shop_id>/ (mode browser):
 //   snapshots/<YYYY-MM-DD>.json   data mentah ringkas (schema_version, data pembeli diredaksi)
-//   profil.json                   draf profil toko + produk (field `target`, `qty` diisi user; tidak ditimpa)
+//   profil.json                   draf profil toko + produk (`tipe_toko`/`program.mall` dari API; `target`, `qty`, `hpp` diisi user, tidak ditimpa)
 //   laporan/analisa-<YYYY-MM-DD>.md
 // Penilaian & laporan ada di lib-analisa.js (fungsi murni).
 // Exit: 0 OK · 2 ada temuan MERAH · 3 sesi/browser · 4 shop_id salah
@@ -76,7 +76,7 @@ c.main(async () => {
     const kat = (info.category_path_name_list || []).map(x => x.display_name || x.name || x).join(' > ');
     const models = (p.model_list || []).map(m => ({ id: m.id, nama: m.name, harga: Number(m.price_detail?.origin_price || 0), harga_promo: Number(m.price_detail?.promotion_price || 0), stok: m.stock_detail?.total_available_stock ?? 0, terjual_total: m.statistics?.sold_count ?? 0, bulky: !!m.tag?.is_bulky_model }));
     S.produk.push({
-      id: p.id, nama: p.name, kategori: kat || null,
+      id: p.id, nama: p.name, kategori: kat || null, create_time: p.create_time ?? null,
       harga_min: Number(p.price_detail?.price_min), harga_max: Number(p.price_detail?.price_max), ada_diskon: !!p.tag?.has_discount,
       stok: p.stock_detail?.total_available_stock ?? 0, terjual_total: p.statistics?.sold_count ?? 0,
       bulky: !!p.tag?.is_bulky_item, grosir: !!p.tag?.wholesale, paket: !!p.tag?.has_bundle_deal, kombo: !!p.tag?.has_add_on_deal, ssp: !!p.tag?.ssp, komisi_ams: !!p.tag?.has_ams_commission,
@@ -87,6 +87,10 @@ c.main(async () => {
     });
     await c.sleep(150);
   }
+
+  // Sinyal toko baru (toko-baru.md §1). Endpoint POST baca-saja yang sama dengan operasional.js gudang.
+  const metrik = await safe('toko baru', async () => (await api('/api/mkt/cmt/commonscene/get_shop_metric', { method: 'POST', body: {} }))?.data || {});
+  S.toko = { ...S.toko, is_new_shop: metrik?._error ? null : metrik.is_new_shop ?? null };
 
   // ---------- Penjualan & trafik ----------
   S.tren = await safe('tren', async () => {
@@ -162,6 +166,6 @@ c.main(async () => {
   const SR = A.redaksi(S);
   fs.writeFileSync(path.join(snapDir, today + '.json'), JSON.stringify(SR, null, 1));
   const lap = path.join(dir, 'laporan', `analisa-${today}.md`);
-  console.error(`Tersimpan: ${lap}\nProfil: ${profPath}\n`);
+  console.error(`Tersimpan: ${lap}\nProfil: ${profPath}\nTipe toko: ${prof.tipe_toko || 'tidak diketahui (isi tipe_toko di profil) [cek]'}${prof.program.mall ? ' (biaya Mall dipakai)' : ''}${A.catatanMall(S, prof) ? ' ' + A.catatanMall(S, prof) : ''}\n`);
   lapor(A.nilai(SR, prof, { sebelumnya, profPath }), lap);
 });

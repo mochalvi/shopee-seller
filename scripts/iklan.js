@@ -17,13 +17,23 @@ const BANTUAN = `Iklan Shopee: snapshot, preflight top up, BEP, pengaman ubah, m
   node iklan.js bep --harga <Rp> --hpp <Rp> [--qty 1] [--rek <ROAS p50>] [--batas 30]  + opsi biaya harga.js:
         --admin <%> | --kategori "L1 > L2 > L3"  --gox [--gox-grup A..H] [--ukuran khusus] --promo-xtra | --promo-xtra-plus
         --mall --pph22 --umk --iklan-gox --kanal live|video
+  node iklan.js bep --shop <id> [--profil <profil.json>] [--hpp <file.json>]   BEP semua produk dari hpp di profil
   node iklan.js ubah --shop <id> --kampanye <campaign_id> (--roas <baru> | --modal <Rp baru>) [--terakhir-ubah YYYY-MM-DD]
         (offline tanpa snapshot: --tipe gmv-max|otomatis|live|lama --mulai YYYY-MM-DD --lama <nilai lama> [--rek <p50>] [--per-produk] [--cps])
   node iklan.js modal --jenis <jenis> [--hari <simulasi; bawaan = fase belajar>] [--rencana <Rp/hari>] [--shop <id>]   jenis: @JENIS@
   node iklan.js hemat-gox --penjualan <Rp 30 hari> --biaya <Rp 30 hari> [--bonus <Rp>] [--proteksi <Rp>]
         [--grup A..H] [--ukuran khusus] [--target 4] [--roas <ROAS iklan>] [--bep <ROAS BEP efektif>]   (atau --shop <id>)
   node iklan.js mingguan --shop <id> [--profil ...] [--hpp ...] [--file <snapshot>]
-  Semua: --json. Exit: 0 OK · 2 BLOKIR/TOLAK/TIDAK LAYAK · 1 error · 3-6 lihat cdp.js`;
+  Semua: --json. Exit: 0 OK · 2 BLOKIR/TOLAK/TIDAK LAYAK · 1 error · 3-6 lihat cdp.js
+
+HPP (modal per pcs, Rp) dibaca dari shopee-data/<shop>/profil.json: isi "hpp" di tiap baris produk[] (analisa-toko.js
+  tidak menimpanya). Baris {"item_id": <id>, "hpp": <Rp>} tanpa model_id = hpp semua variasi produk itu.
+  Biaya Mall otomatis bila profil program.mall = true (tipe_toko Mall).
+--hpp <file.json> (tambahan/override profil), salah satu bentuk:
+  {"<item_id>": {"hpp": 13000}}            HPP per produk (Rp/pcs)
+  {"<item_id>": 12.5}                      angka = ROAS BEP langsung (bukan HPP)
+  {"toko": 8}                              ROAS BEP untuk Iklan Produk Otomatis (semua produk)
+  {"program": {...}, "produk": [{"item_id": .., "model_id": .., "hpp": ..}]}   bentuk profil`;
 
 const PPN = 1.11; // saldo iklan dibeli + PPN 11% (topup/get_setting current_tax_rate 1100000, eksplorasi 10-12-2026)
 const HARI = 86400;
@@ -133,13 +143,18 @@ function ringkas(D = {}, tanggal = null) {
 // --- BEP (K7) ---
 // Item profil (harga, qty, kategori/admin, gox_grup, ukuran, hpp|bep) + program toko -> ROAS BEP.
 // `target` (bersih yang diinginkan) TIDAK dipakai sebagai HPP: harga dari rumus target membuat margin ~0 dan BEP palsu -> null (BEP tidak diketahui).
+// HPP isian user (profil/--hpp): angka, atau teks Rp gaya Indonesia ("13.000", "Rp13.000", "13.000,5"). Tidak valid -> NaN.
+const hppRp = v => (typeof v === 'number' ? v : Number(String(v).replace(/^\s*rp\.?/i, '').replace(/[.\s]/g, '').replace(',', '.')));
+
 function bepItem(it, program = {}) {
   if (Number(it.bep) > 0) return { bep: Number(it.bep), efektif: r2(Number(it.bep) * PPN), sumber: 'bep diisi user' };
-  const modal = it.hpp;
-  if (!(Number(it.harga) > 0) || modal == null || modal === '') return null;
+  if (!(Number(it.harga) > 0) || it.hpp == null || it.hpp === '') return null;
+  const modal = hppRp(it.hpp);
+  // Batas kepercayaan: hpp salah ketik tidak boleh lolos sebagai BEP (NaN/negatif dulu = LAYAK palsu).
+  if (!Number.isFinite(modal) || modal < 0) return { error: `hpp tidak valid: ${JSON.stringify(it.hpp)} (isi angka Rp per pcs, mis. 13000)` };
   const komp = f.komponen({ admin: it.admin, kategori: it.kategori, goxGrup: it.gox_grup, ukuran: it.ukuran, mall: program.mall, gox: program.gox,
     promoXtra: program.promo_xtra, promoXtraPlus: program.promo_xtra_plus, pph22: program.pph22, umk: program.umk, iklanGox: program.iklan_gox, kanal: it.kanal });
-  return bep({ harga: Number(it.harga), qty: Number(it.qty) || 1, hpp: Number(modal), komp, sumber: 'hpp' });
+  return bep({ harga: Number(it.harga), qty: Number(it.qty) || 1, hpp: modal, komp, sumber: modal === 0 ? 'hpp (hpp 0 = modal nol? [cek])' : 'hpp' });
 }
 
 // margin sebelum iklan = (bersih/pcs - HPP) / harga; ROAS_BEP = 1/margin; efektif = 1,11/margin (biaya iklan dari saldo ber-PPN).
@@ -161,23 +176,60 @@ function putusan(efektif, rekomendasi, batas = DEF.roas.maksProduk, R = DEF.roas
   return { target_saran: keputusan === 'TIDAK LAYAK' ? null : target, keputusan, alasan };
 }
 
-// Peta item_id -> BEP dari profil.json (produk[]) dan/atau file --hpp ({ "<item_id>": {hpp|bep,...} } atau format profil).
+// Peta item_id -> BEP dari profil.json (produk[], satu baris per variasi) dan/atau file --hpp ({ "<item_id>": {hpp|bep,...} } atau format profil).
+// Beberapa variasi satu produk: dipakai BEP efektif TERTINGGI (konservatif); variasi tanpa hpp disebut di `sumber`.
 function petaBep(profil, hpp) {
   const prog = { ...(profil?.program || {}), ...(hpp?.program || {}) }, base = new Map();
-  for (const p of arr(profil?.produk)) base.set(String(p.item_id), { ...p });
-  const extra = hpp?.produk ? Object.fromEntries(arr(hpp.produk).map(p => [String(p.item_id), p])) : Object.fromEntries(Object.entries(hpp || {}).filter(([id]) => /^\d+$/.test(id)));
-  for (const [id, v] of Object.entries(extra)) base.set(id, { ...base.get(id), ...(typeof v === 'number' ? { bep: v } : v) });
-  const out = {};
-  for (const [id, it] of base) { try { const b = bepItem(it, prog); if (b) out[id] = b; } catch (e) { out[id] = { error: e.message }; } }
-  if (hpp?.toko != null) out._toko = { bep: Number(hpp.toko), efektif: r2(Number(hpp.toko) * PPN), sumber: 'bep toko diisi user' };
+  const kunci = p => `${p.item_id}:${p.model_id ?? ''}`;
+  for (const p of arr(profil?.produk)) base.set(kunci(p), { ...p });
+  // Baris profil {item_id, hpp} tanpa model_id & harga (ditambah user setelah analisa-toko menulis profil): wariskan ke variasi yang belum punya hpp/bep.
+  for (const [kk, p] of base) {
+    if (p.model_id != null || p.harga != null) continue;
+    const sib = [...base.keys()].filter(x => x !== kk && x.startsWith(p.item_id + ':'));
+    if (!sib.length) continue;
+    for (const x of sib) { const v = base.get(x); base.set(x, { ...v, hpp: v.hpp ?? p.hpp, ...(v.bep == null && p.bep != null ? { bep: p.bep } : {}) }); }
+    base.delete(kk);
+  }
+  // Entri --hpp tanpa model_id berlaku untuk semua variasi produk itu.
+  const tempel = (id, mid, v) => {
+    const isi = typeof v === 'number' ? { bep: v } : v, cocok = [...base.keys()].filter(x => x.startsWith(id + ':') && (mid == null || x === `${id}:${mid}`));
+    if (!cocok.length) base.set(`${id}:${mid ?? ''}`, { item_id: id, ...isi });
+    for (const x of cocok) base.set(x, { ...base.get(x), ...isi });
+  };
+  if (hpp?.produk) for (const p of arr(hpp.produk)) tempel(String(p.item_id), p.model_id ?? null, p);
+  else for (const [id, v] of Object.entries(hpp || {})) if (/^\d+$/.test(id)) tempel(id, null, v);
+  const out = {}, tanpa = {};
+  for (const it of base.values()) {
+    const id = String(it.item_id);
+    try {
+      const b = bepItem(it, prog);
+      if (!b) { tanpa[id] = (tanpa[id] || 0) + 1; continue; }
+      if (b.error) { out[id] = b; continue; } // satu variasi hpp tidak valid -> produk tidak punya BEP (BLOKIR), jangan ditutupi variasi lain
+      if (!out[id] || (!out[id].error && b.efektif > out[id].efektif)) out[id] = b;
+    } catch (e) { if (!out[id]) out[id] = { error: e.message }; }
+  }
+  for (const id of Object.keys(tanpa)) if (out[id] && !out[id].error) out[id] = { ...out[id], sumber: `${out[id].sumber} (${tanpa[id]} variasi tanpa hpp diabaikan)` };
+  if (Number(hpp?.toko) > 0) out._toko = { bep: Number(hpp.toko), efektif: r2(Number(hpp.toko) * PPN), sumber: 'bep toko diisi user' };
   return out;
+}
+
+const adaBep = b => typeof b?.efektif === 'number' && !Number.isNaN(b.efektif); // Infinity = margin <= 0 (TIDAK LAYAK), tetap BEP
+
+// Pesan cara mengisi HPP bila tidak ada satu pun BEP yang bisa dihitung (null = ada BEP).
+function petunjukHpp(peta, shop = '<shop_id>') {
+  if (Object.values(peta || {}).some(b => adaBep(b))) return null;
+  const salah = Object.entries(peta || {}).filter(([, b]) => b?.error).map(([id, b]) => `- ${id}: ${b.error}`);
+  return [`HPP belum diisi${salah.length ? '/tidak valid' : ''}: BEP iklan tidak bisa dihitung, jadi preflight memblokir dan laporan menandai "BEP tidak diketahui".`, ...salah,
+    `Cara mengisi: buka shopee-data/${shop}/profil.json (dibuat analisa-toko.js), isi "hpp": <modal per pcs, Rp, termasuk kemasan> di tiap baris produk[]`,
+    `(atau satu baris {"item_id": <id>, "hpp": <Rp>} tanpa model_id untuk semua variasi), lalu ulangi perintah.`,
+    `Alternatif: --hpp <file.json> berisi {"<item_id>": {"hpp": 13000}} atau {"toko": <ROAS BEP>} (lihat --help).`].join('\n');
 }
 
 // BEP untuk kampanye: per item; Iklan Produk Otomatis (semua produk) memakai _toko atau BEP efektif TERTINGGI (konservatif).
 function bepKampanye(kp, peta) {
-  if (kp.item_id) return peta[kp.item_id]?.efektif != null ? peta[kp.item_id] : null;
+  if (kp.item_id) return adaBep(peta[kp.item_id]) ? peta[kp.item_id] : null;
   if (peta._toko) return peta._toko;
-  const semua = Object.entries(peta).filter(([id, b]) => id !== '_toko' && typeof b.efektif === 'number');
+  const semua = Object.entries(peta).filter(([id, b]) => id !== '_toko' && adaBep(b));
   return semua.length ? { ...semua.reduce((a, b) => (b[1].efektif > a[1].efektif ? b : a))[1], sumber: 'BEP produk tertinggi (konservatif)' } : null;
 }
 
@@ -366,7 +418,7 @@ async function kumpul(get, { awal, maksRek = 8, ref = () => crypto.randomUUID() 
   return { ...out, _error: err };
 }
 
-module.exports = { kumpul, DEF, PPN, JENIS, konfig, mode, lap, normKampanye, ringkas, bepItem, bep, putusan, petaBep, bepKampanye, preflight, riwayatUbah, ubah, modal, hariBelajar, hematGox, mingguan, pembanding };
+module.exports = { kumpul, DEF, PPN, JENIS, konfig, mode, lap, normKampanye, ringkas, bepItem, bep, putusan, petaBep, petunjukHpp, bepKampanye, preflight, riwayatUbah, ubah, modal, hariBelajar, hematGox, mingguan, pembanding };
 
 // ================= CLI =================
 if (require.main !== module) return;
@@ -386,9 +438,14 @@ function muat() {
   const files = ada(a.file) ? [path.resolve(a.file)] : seriSnapshot(a.shop);
   if (!files.length) throw new Error(`Belum ada snapshot iklan untuk toko ${a.shop}. Jalankan: node iklan.js snapshot --port <p> --shop ${a.shop}`);
   const S = baca(files.at(-1)), R = ringkas(S.data, S.tanggal);
-  const shop = a.shop || S.shop_id, prof = ada(a.profil) ? path.resolve(a.profil) : path.join(c.dataDir(shop), 'profil.json');
-  const peta = petaBep(fs.existsSync(prof) ? baca(prof) : null, ada(a.hpp) ? baca(a.hpp) : null);
-  return { R, peta, files, shop };
+  const shop = a.shop || S.shop_id;
+  return { R, peta: muatPeta(shop), files, shop };
+}
+function muatPeta(shop) {
+  const prof = ada(a.profil) ? path.resolve(a.profil) : path.join(c.dataDir(shop), 'profil.json');
+  if (ada(a.profil) && !fs.existsSync(prof)) throw new Error('Profil tidak ditemukan: ' + prof);
+  if (a.hpp === true) throw new Error('--hpp butuh <file.json> (format: lihat --help).');
+  return petaBep(fs.existsSync(prof) ? baca(prof) : null, ada(a.hpp) ? baca(a.hpp) : null);
 }
 const opsiBiaya = () => ({ admin: des(a.admin), kategori: ada(a.kategori) ? a.kategori : undefined, goxGrup: ada(a['gox-grup']) ? a['gox-grup'] : undefined, ukuran: a.ukuran, mall: !!a.mall,
   gox: !!a.gox, promoXtra: !!a['promo-xtra'], promoXtraPlus: !!a['promo-xtra-plus'], pph22: !!a.pph22, umk: !!a.umk, iklanGox: !!a['iklan-gox'], kanal: ada(a.kanal) ? a.kanal : undefined });
@@ -419,12 +476,21 @@ c.main(async () => {
   if (!cmd || a.help) return console.log(BANTUAN.replace('@JENIS@', JENIS.join(', ')));
   if (cmd === 'snapshot') return snapshot();
   if (cmd === 'preflight') {
-    const { R, peta } = muat(), o = preflight(R, peta);
-    cetak(o, teksPreflight); process.exitCode = o.status === 'BLOKIR' ? 2 : 0; return;
+    const { R, peta, shop } = muat(), o = preflight(R, peta), ph = petunjukHpp(peta, shop);
+    if (ph) o.petunjuk_hpp = ph;
+    cetak(o, x => teksPreflight(x) + (ph ? '\n\n' + ph : '')); process.exitCode = o.status === 'BLOKIR' ? 2 : 0; return;
+  }
+  if (cmd === 'bep' && !ada(a.harga) && (ada(a.shop) || ada(a.profil))) {
+    const peta = muatPeta(a.shop), ph = petunjukHpp(peta, a.shop);
+    if (ph) throw new Error(ph);
+    cetak(peta, x => tabel(['Produk', 'Bersih/pcs', 'HPP', 'Margin %', 'ROAS BEP', 'BEP efektif', 'Keputusan', 'Sumber'],
+      Object.entries(x).map(([id, b]) => [id, b.bersih != null ? rp(b.bersih) : null, b.hpp != null ? rp(b.hpp) : null, b.margin_pct, b.bep, b.efektif, b.error ? 'ERROR: ' + b.error : b.keputusan, b.sumber]))
+      + '\nProduk tanpa hpp/bep tidak tercantum. Target ROAS saran butuh rekomendasi p50: pakai bep --harga --hpp --rek.');
+    process.exitCode = Object.values(peta).some(b => b.error || b.keputusan === 'TIDAK LAYAK') ? 2 : 0; return;
   }
   if (cmd === 'bep') {
     const harga = rpNum(a.harga), hpp = rpNum(a.hpp);
-    if (!(harga > 0) || hpp == null) throw new Error('Wajib --harga dan --hpp (Rp per pcs).');
+    if (!(harga > 0) || hpp == null) throw new Error('Wajib --harga dan --hpp (Rp per pcs), atau --shop <id> untuk BEP semua produk dari hpp di profil.json.');
     const o = bep({ harga, hpp, qty: Number(a.qty) || 1, komp: f.komponen(opsiBiaya()), rekomendasi: des(a.rek), batas: des(a.batas) ?? DEF.roas.maksProduk });
     cetak(o, x => [`Harga ${rp(x.harga)} · bersih/pcs ${rp(x.bersih)} · HPP ${rp(x.hpp)} · margin sebelum iklan ${x.margin_pct}%`,
       `ROAS BEP ${x.bep} · BEP efektif (+PPN 11%) ${x.efektif} · ACOS maks ${x.acos_maks_pct}%`, `Keputusan: ${x.keputusan}${x.target_saran ? ` · target ROAS saran ${x.target_saran}` : ''}`, ...x.alasan.map(s => '- ' + s)].join('\n'));
@@ -466,14 +532,15 @@ c.main(async () => {
     return;
   }
   if (cmd === 'mingguan') {
-    const { R, peta, files } = muat();
+    const { R, peta, files, shop } = muat();
     const fl = !R.kampanye_lalu && pembanding(files), lalu = fl ? ringkas(baca(fl).data) : null;
-    const o = mingguan(R, peta, lalu);
+    const o = mingguan(R, peta, lalu), ph = petunjukHpp(peta, shop);
+    if (ph) o.petunjuk_hpp = ph;
     cetak(o, x => [`# Laporan iklan mingguan ${x.periode.mulai?.slice(0, 10)} s.d. ${x.periode.akhir?.slice(0, 10)}`, '',
       `Total: biaya ${rp(x.total.biaya)}, penjualan ${rp(x.total.penjualan)}, pesanan ${x.total.pesanan}, ROAS ${x.total.roas ?? '–'}, ACOS ${x.total.acos ?? '–'}%.`,
       x.hemat_gox ? `Program Hemat GOX: tarif iklan ${x.hemat_gox.tarif_iklan}% / target ${x.hemat_gox.target}%.` : '', '',
       tabel(['Kampanye', 'Mode', 'Status', 'Impresi', 'Klik', 'CTR%', 'CPC', 'Biaya', 'Penjualan', 'ROAS', 'ROAS lalu', 'ACOS%', 'CR%', 'BEP ef.', 'Tanda'],
-        x.baris.map(b => [`${b.id} ${b.judul}`, b.mode, b.state, b.impresi, b.klik, b.ctr, b.cpc, rp(b.biaya), rp(b.penjualan), b.roas, b.roas_lalu, b.acos, b.cr, b.bep_efektif, b.tanda]))].join('\n'));
+        x.baris.map(b => [`${b.id} ${b.judul}`, b.mode, b.state, b.impresi, b.klik, b.ctr, b.cpc, rp(b.biaya), rp(b.penjualan), b.roas, b.roas_lalu, b.acos, b.cr, b.bep_efektif, b.tanda])), x.petunjuk_hpp ? '\n' + x.petunjuk_hpp : ''].join('\n'));
     process.exitCode = o.jeda.length ? 2 : 0; return;
   }
   throw new Error(`Subperintah tidak dikenal: ${cmd}. Lihat --help.`);

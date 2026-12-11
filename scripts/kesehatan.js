@@ -258,7 +258,7 @@ function nilaiChat(D = {}, { sekarang = Date.now(), target = [70, 60, 55] } = {}
 // D: { dasbor (get_rating_dashboard.data), bintang (get_shop_info.rating_star), counts, buruk [{product_id, bintang, tanggal, dibalas}] }
 function nilaiRating(D = {}, { targetB = 4.3 } = {}) {
   const al = [], tambah = (level, teks) => al.push({ level, teks }), M = D.dasbor?.metric || {};
-  const bintang = num(D.bintang), unrep = num(D.dasbor?.unreplied_bad_ratings) ?? 0;
+  const bintang = num(D.bintang) > 0 ? num(D.bintang) : null, unrep = num(D.dasbor?.unreplied_bad_ratings) ?? 0;
   if (bintang != null && bintang < targetB) tambah('MERAH', `Penilaian toko ${bintang} < ${targetB} (batas pertahanan Star).`);
   else if (bintang != null && bintang < targetB + 0.1) tambah('KUNING', `Penilaian toko ${bintang} tipis di atas ${targetB}.`);
   const perProduk = {};
@@ -401,7 +401,12 @@ c.main(async () => {
     const D = ada(a.file) ? baca(a.file).data : await kolektor('kesehatan', ({ baca: g }) => kumpulKesehatan(g));
     return cetak(ringkasKesehatan(D), teksKesehatan);
   }
-  if (cmd === 'star') return cetak(starGuard(terbaru(a.shop, 'kesehatan').data), teksStar);
+  if (cmd === 'star') {
+    // Toko Mall tidak memakai Star/Star+ (SKILL.md): tolak, arahkan ke rubrik Mall. Profil = isian user / hasil analisa-toko.
+    const pf = a.shop ? path.join(c.dataDir(a.shop), 'profil.json') : null, P = pf && fs.existsSync(pf) ? baca(pf) : null;
+    if (P?.tipe_toko === 'Mall' || P?.program?.mall === true) return console.log('Toko Mall: star-guard tidak berlaku. Pakai rubrik Mall (references/kesehatan-akun.md §1.3) lewat analisa-toko.js / next-actions.js.');
+    return cetak(starGuard(terbaru(a.shop, 'kesehatan').data), teksStar);
+  }
   if (cmd === 'chat') {
     const D = ada(a.file) ? baca(a.file).data : await kolektor('chat', async ({ baca: g, me, port }) => {
       const out = await kumpulChat(g, { shopId: me.shop_id });

@@ -40,7 +40,8 @@ function terbaru(dir) {
 // D = { shop, profil, area: { <area>: { S, lalu, tanggal } } }. base default <cwd>/shopee-data (env SHOPEE_DATA_DIR).
 function muat(shop, base = process.env.SHOPEE_DATA_DIR || path.join(process.cwd(), 'shopee-data')) {
   const root = path.join(base, String(shop)), area = {};
-  for (const a of Object.keys(AREA)) { const t = terbaru(path.join(root, a)); if (t?.S) area[a] = t; }
+  // gudang (operasional.js gudang) dimuat tanpa masuk AREA: kebanyakan toko 1 gudang, jadi tidak disebut "belum dikumpulkan".
+  for (const a of [...Object.keys(AREA), 'gudang']) { const t = terbaru(path.join(root, a)); if (t?.S) area[a] = t; }
   return { shop: String(shop), profil: bacaJson(path.join(root, 'profil.json')), area };
 }
 
@@ -85,13 +86,15 @@ function aturan(D, { sekarang = Date.now() } = {}) {
   const coba = (a, fn) => { if (!A[a]) return; try { fn(A[a].S.data ?? A[a].S, umur(a)); } catch (e) { ringkas.push(`${a}: gagal dinilai (${e.message})`); } };
   const dariAlasan = (tingkat, al, o) => (al || []).filter(x => (x.level || x.lvl) === 'MERAH' || (x.level || x.lvl) === 'KUNING').forEach(x => tambah(tingkat, x.level || x.lvl, x.teks, o(x)));
 
-  // KESEHATAN: poin, Star, metrik (rule 1, 10, 11)
+  // KESEHATAN: poin, Star, metrik (rule 1, 10, 11). Toko Mall: seluruh alasan starGuard dibuang (rubrik Mall dinilai lib-analisa).
+  const mall = !!(D.profil?.program?.mall || D.profil?.tipe_toko === 'Mall' || A.snapshots?.S?.toko?.official_shop);
   let poin = null;
   coba('kesehatan', (S, u) => {
     const K = require('./kesehatan'), r = K.ringkasKesehatan(S, { sekarang }), st = K.starGuard(S, { sekarang });
+    if (mall) st.alasan = []; // starGuard = pertahanan/banding/daftar hitam Star; poin & sanksi sudah dari ringkasKesehatan
     poin = r.poin?.poin ?? null;
     const banding = st.alasan.some(x => /banding/i.test(x.teks)) ? st.banding?.batas : null;
-    ringkas.push(`Kesehatan: ${r.level || 'HIJAU'}, poin ${poin ?? '?'}, ${st.status_star}${banding ? `, batas banding ${banding.slice(0, 16).replace('T', ' ')}` : ''}`);
+    ringkas.push(`Kesehatan: ${r.level || 'HIJAU'}, poin ${poin ?? '?'}, ${mall ? 'Mall' : st.status_star}${banding ? `, batas banding ${banding.slice(0, 16).replace('T', ' ')}` : ''}`);
     dariAlasan('KESEHATAN', [...r.alasan, ...st.alasan], x => ({ menu: /banding/i.test(x.teks) ? MENU.banding : MENU.kesehatan, perintah: 'kesehatan.js star --shop <id>', sumber: 'kesehatan', umur: u,
       tenggat: /banding/i.test(x.teks) ? banding : null, usaha: 2 }));
   });
@@ -115,10 +118,16 @@ function aturan(D, { sekarang = Date.now() } = {}) {
       { menu: MENU.ght, perintah: 'kampanye.js ght --shop <id>', sumber: 'alarm', umur: u, dampak: 2 });
   });
   coba('tenggat-kirim', (S, u) => {
-    const r = require('./operasional').nilaiTenggat(S.pesanan, { sekarang, instantBelumCetak: S.instant?.to_print_count || 0 });
+    const G = A.gudang?.S?.data ?? A.gudang?.S, multiGudang = G?.mwh?.is_using_mwh === true || G?.whitelist === true;
+    const r = require('./operasional').nilaiTenggat(S.pesanan, { sekarang, instantBelumCetak: S.instant?.to_print_count || 0, multiGudang });
     const awal = r.pesanan.map(p => p.batas_batal).filter(Boolean).sort()[0] || null;
-    ringkas.push(`Tenggat kirim: ${r.jumlah} pesanan (${Object.entries(r.per_kategori).map(([kk, n]) => `${kk} ${n}`).join(', ') || 'kosong'})`);
+    ringkas.push(`Tenggat kirim: ${r.jumlah} pesanan (${Object.entries(r.per_kategori).map(([kk, n]) => `${kk} ${n}`).join(', ') || 'kosong'})${r.per_gudang ? '; per gudang: ' + Object.entries(r.per_gudang).map(([g, v]) => `${g} ${v.level} (${v.jumlah})`).join(', ') : ''}`);
     dariAlasan('KESEHATAN', r.alasan, () => ({ menu: MENU.pesanan, perintah: 'operasional.js tenggat-kirim --port <p> --shop <id>', sumber: 'tenggat-kirim', umur: u, tenggat: awal }));
+  });
+  coba('gudang', (G, u) => { // stok per gudang (operasional.js gudang): hanya KUNING/MERAH yang jadi aksi
+    const r = require('./operasional').nilaiStokGudang(G.produk, { multi_gudang: G.mwh?.is_using_mwh === true || G.whitelist === true, alamat: G.alamat });
+    if (r.multi_gudang) ringkas.push(`Gudang: Multi-Gudang aktif, ${r.jumlah_sku} SKU${r.per_gudang ? ' (' + Object.entries(r.per_gudang).map(([g, v]) => `${g}: ${v.kosong} kosong`).join(', ') + ')' : ''}`);
+    dariAlasan('STOK', r.alasan, () => ({ menu: '/portal/product/list/all', perintah: 'operasional.js gudang --port <p> --shop <id>', sumber: 'gudang', umur: u, dampak: 3 }));
   });
   coba('retur', (S, u) => {
     const r = require('./operasional').ringkasRetur(S.kasus, { sekarang, aksi: S.aksi });
@@ -129,8 +138,9 @@ function aturan(D, { sekarang = Date.now() } = {}) {
   coba('snapshots', (S, u) => {
     const An = require('./lib-analisa'), n = An.nilai(S, D.profil || null, { sekarang });
     for (const t of n.temuan) {
-      const kes = /Poin penalti|Chat dibalas|Rating|pengemasan|ulasan buruk|perlu dikirim|Volume 30 hari|laju 7 hari/.test(t.teks);
-      if (kes && (A.kesehatan || A.alarm || A['tenggat-kirim']) && !/Volume 30 hari|laju 7 hari/.test(t.teks)) continue; // sudah dinilai kolektor khusus
+      if (t.lvl === 'INFO') continue; // alarm toko muda yang ditekan: diwakili aksi "Toko tahap …" di bawah
+      const kes = /Poin penalti|Chat dibalas|Rating|pengemasan|ulasan buruk|perlu dikirim|Volume 30 hari|laju 7 hari|pemantauan Mall|syarat Mall/.test(t.teks);
+      if (kes && (A.kesehatan || A.alarm || A['tenggat-kirim']) && !/Volume 30 hari|laju 7 hari|pemantauan Mall|syarat Mall/.test(t.teks)) continue; // sudah dinilai kolektor khusus (kecuali rubrik Mall)
       const ting = kes ? 'KESEHATAN' : /Stok|stok/.test(t.teks) ? 'STOK' : /Harga di bawah target/.test(t.teks) ? 'MARGIN' : 'GRATIS';
       const star = /Volume 30 hari|laju 7 hari/.test(t.teks); // rule 11: dorong pesanan lewat alat gratis dulu
       tambah(ting, t.lvl, star ? `${t.teks} Prioritaskan alat gratis penambah pesanan (Paket Diskon, Grosir, Broadcast) sebelum saran lain.` : t.teks, {
@@ -138,10 +148,12 @@ function aturan(D, { sekarang = Date.now() } = {}) {
         perintah: ting === 'MARGIN' ? 'harga.js --profil shopee-data/<id>/profil.json' : star ? 'insight.js promo-audit --port <p> --shop <id>' : null,
         izin: ting === 'STOK' || ting === 'MARGIN' || ting === 'GRATIS', sumber: 'analisa', umur: u, dampak: ting === 'GRATIS' && t.lvl === 'KUNING' ? 2 : undefined, usaha: ting === 'GRATIS' ? 2 : 1 });
     }
-    const tanpaTarget = (D.profil?.produk || []).filter(p => p.target == null).length;
+    const tanpaTarget = (D.profil?.produk || []).filter(p => p.target == null && p.harga != null).length; // baris {item_id, hpp} tambahan user bukan SKU
     if (tanpaTarget) tambah('MARGIN', 'KUNING', `${tanpaTarget} SKU belum punya target bersih di profil.json: verdict harga/promo/kampanye jadi TANYA. Minta user mengisi target & qty.`, { sumber: 'profil', dampak: 3, usaha: 2 });
     if ((S.produk || []).some(p => /susu formula/i.test(p.kategori || ''))) tambah('KESEHATAN', 'KUNING', 'Ada produk kategori susu formula: jangan ikut promo/diskon/iklan, hapus kata "PROMO" dari judul (aturan kategori).', { menu: MENU.produk, sumber: 'analisa', umur: u, izin: true });
-    ringkas.push(`Analisa: ${(S.produk || []).length} produk, temuan ${n.temuan.length} (snapshot ${A.snapshots.tanggal})`);
+    const th = n.tahap;
+    if (th?.muda && ['nol', 'awal', 'tumbuh'].includes(th.tahap)) tambah('GRATIS', 'KUNING', `Toko tahap ${th.tahap}: ikuti langkah ${th.rujukan} (alat gratis dulu; iklan berbayar tunggu syarat toko-baru.md §5).`, { sumber: 'analisa', umur: u, dampak: 3, usaha: 2, izin: false });
+    ringkas.push(`Analisa: ${(S.produk || []).length} produk, temuan ${n.temuan.length} (snapshot ${A.snapshots.tanggal})${th ? `; tahap toko ${th.tahap}` : ''}`);
   });
   coba('nominasi-pintar', (S, u) => {
     const Kp = require('./kampanye'), peta = Kp.petaSku(D.profil || { produk: [], program: {} }, A.snapshots?.S || null), r = Kp.nominasiPintar(S, peta);

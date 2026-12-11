@@ -251,6 +251,7 @@ Detail, contoh body, dan field: `research/eksplorasi/<area>.md` di repo pengemba
 | POST | `/api/mkt/bidding/get_item_match_list`, `get_ongoing_statistics`, `get_shop_settings`, `check_shop_permission` | Garansi Harga Terbaik | | BACA-POST |
 | POST | `/api/seller_mission_pc/v2/get_mission_list`, `/v1/recurring_mission/mission/list` | Misi Penjual | | BACA-POST |
 | – | nominasi produk/sesi, daftar program, toggle auto-nominasi, terima kontrak | – | | MUTASI / S&K = DILARANG |
+| GET | `/api/seller_address/v1/warehouse/whitelist/check/`, `/api/seller_address/v1/check_mart_outlet_shop_with_warehouse/`, `/api/v3/general/get_shop_address` (id alamat saja) | Multi-Gudang, alamat pickup/retur (`operasional.js gudang`, rincian operasional.md §13.4) | `get_shop_metric` di atas juga memberi `is_new_shop` (tahap toko). `/api/v3/settings/get_address` = PII (nama, HP, alamat): **jangan dibaca** | BACA-GET |
 
 ### 2.9 Iklan, affiliate, live
 | Method | Path | Gunanya | Catatan | Kelas |

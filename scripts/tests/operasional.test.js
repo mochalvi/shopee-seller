@@ -121,3 +121,106 @@ test('ringkasEkspor & kumpulEkspor: laporan hampir kedaluwarsa, pengingat lapora
   assert.ok(!JSON.stringify(D.per).includes('extra'));
   assert.equal(panggil.length, 2);
 });
+
+test('nilaiTenggat 2 gudang: per_gudang, alasan menyebut gudang, Dikelola Shopee tidak dihitung MERAH', () => {
+  const P = [
+    { order_id: 11, tahap: 'proses', location_id: 'GA', ship_by_date: S('2026-12-10T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-11T11:00:00+07:00') }, // MERAH
+    { order_id: 12, tahap: 'proses', location_id: 'GB', ship_by_date: S('2026-12-10T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-12T23:59:00+07:00') }, // terlambat
+    { order_id: 13, tahap: 'proses', location_id: 'GB', ship_by_date: S('2026-12-12T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-14T23:59:00+07:00') },
+    { order_id: 14, tahap: 'proses', location_id: 'GA', is_fbs: true, ship_by_date: S('2026-12-10T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-11T10:30:00+07:00') },
+  ];
+  const o = O.nilaiTenggat(P, { sekarang: now, multiGudang: true });
+  assert.deepEqual(o.per_gudang.GA, { jumlah: 2, level: 'MERAH', merah: 1, terlambat: 1 });
+  assert.deepEqual(o.per_gudang.GB, { jumlah: 2, level: 'KUNING', merah: 0, terlambat: 1 });
+  const by = Object.fromEntries(o.pesanan.map(r => [r.order_id, r]));
+  assert.equal(by[14].level, 'HIJAU'); assert.equal(by[14].dikelola_shopee, true); assert.match(by[14].aksi, /gudang Shopee/);
+  ada(o, 'MERAH', /^1 pesanan < 2 jam.*gudang GA: 1\)/); ada(o, 'KUNING', /gudang GA: 1, gudang GB: 1/);
+  assert.equal(O.nilaiTenggat(P.slice(0, 1), { sekarang: now, multiGudang: true }).per_gudang, null); // 1 gudang: perilaku lama
+  // Toko tidak terdeteksi Multi-Gudang: id lokasi (mungkin salah tangkap) tidak memecah alarm.
+  const satu = O.nilaiTenggat(P, { sekarang: now });
+  assert.equal(satu.per_gudang, null); assert.ok(!satu.alasan.some(x => /gudang GA/.test(x.teks)));
+  // is_fbs bernilai angka (pola is_managed: 0/1) tetap dikenali.
+  assert.equal(O.nilaiTenggat([{ ...P[3], is_fbs: 1 }], { sekarang: now }).pesanan[0].level, 'HIJAU');
+  assert.equal(O.nilaiTenggat([{ ...P[3], is_fbs: 0 }], { sekarang: now }).pesanan[0].level, 'MERAH');
+});
+
+test('ekstrakPesanan: field gudang hanya dari kartu/order_ext_info/package_ext_info_list, bukan alamat pembeli', () => {
+  const kartu = { order_id: 21, buyer_address: { location_id: 'ALAMAT_PEMBELI' }, order_ext_info: { ship_by_date: 1 }, package_ext_info_list: [{ warehouse_id: 'GX', is_fbs: 0 }] };
+  const [o] = O.ekstrakPesanan({ data: { card_list: [{ order_card: kartu }] } });
+  assert.equal(o.location_id, undefined); assert.equal(o.warehouse_id, 'GX'); assert.equal(o.is_fbs, 0);
+  const [o2] = O.ekstrakPesanan({ data: { card_list: [{ order_id: 22, location_id: 'GA', logistics: { location_id: 'KURIR' } }] } });
+  assert.equal(o2.location_id, 'GA');
+});
+
+const produkGudang = (id, nama, sd, tag = {}) => ({ id, name: nama, cover_image: 'x', model_list: [{ id: id * 10, name: 'M', tag, stock_detail: sd }] });
+
+test('barisStok + nilaiStokGudang: 2 gudang, SKU bolong, stok gudang Shopee habis, 1 gudang = HIJAU', () => {
+  const L = [
+    produkGudang(1, 'Produk A', { total_seller_stock: 50, total_shopee_stock: 0, seller_stock_list: [{ location_id: 'GA', stock: 50 }, { location_id: 'GB', stock: 0 }] }),
+    produkGudang(2, 'Produk B', { total_seller_stock: 30, total_shopee_stock: 0, seller_stock_list: [{ location_id: 'GA', stock: 10 }, { location_id: 'GB', stock: 20 }] }),
+    produkGudang(3, 'Produk C', { total_seller_stock: 5, total_shopee_stock: 0, model_shopee_stock_sold_out: true, advanced_stock: { in_transit_stock: 12 } }, { is_partial_fulfillment: true }),
+  ];
+  const B = O.barisStok(L);
+  assert.equal(B.length, 3); assert.ok(!JSON.stringify(B).includes('cover'));
+  assert.deepEqual(B[0].per_lokasi, [{ gudang: 'GA', stok: 50 }, { gudang: 'GB', stok: 0 }]);
+  const o = O.nilaiStokGudang(B, { alamat: { pickup: 1, retur: 2, first_mile: [1, 3] } });
+  assert.equal(o.multi_gudang, true); assert.equal(o.dikelola_shopee, true);
+  assert.deepEqual(o.per_gudang, { GA: { sku: 2, kosong: 0, unit: 60 }, GB: { sku: 2, kosong: 1, unit: 20 } });
+  assert.deepEqual(o.sku_bolong, ['Produk A / M']);
+  ada(o, 'KUNING', /1 SKU kosong di sebagian gudang.*Produk A/); ada(o, 'KUNING', /gudang Shopee habis.*Produk C/);
+  ada(o, 'HIJAU', /perjalanan.*12 unit/); ada(o, 'HIJAU', /Alamat retur berbeda/); ada(o, 'HIJAU', /2 alamat pickup/);
+  assert.equal(o.level, 'KUNING');
+  const buta = O.nilaiStokGudang(O.barisStok([produkGudang(5, 'Produk E', { total_seller_stock: 9 })]), { multi_gudang: true });
+  assert.equal(buta.level, 'KUNING'); ada(buta, 'KUNING', /stok per lokasi tidak terbaca/);
+  const satu = O.nilaiStokGudang(O.barisStok([produkGudang(4, 'Produk D', { total_seller_stock: 9, total_shopee_stock: 0 })]), { alamat: { pickup: 1, retur: 1 } });
+  assert.equal(satu.level, 'HIJAU'); assert.equal(satu.multi_gudang, false); assert.equal(satu.per_gudang, null); ada(satu, 'HIJAU', /1 gudang/);
+});
+
+test('kumpulGudang: endpoint baca lolos guard, alamat hanya id, paging produk', async () => {
+  const { get, panggil } = palsu((p, b) => {
+    if (p.includes('whitelist/check')) return { is_warehouse: true };
+    if (p.includes('check_mart_outlet')) return { is_using_mwh: true, show_outlet_tab: false };
+    if (p.includes('get_shop_address')) return { code: 0, data: { pickup_address_id: 7, return_address_id: 7, first_mile_pickup_address_ids: null, full_address: 'x' } };
+    if (p.includes('get_shop_metric')) return { code: 0, data: { is_new_shop: true, is_managed: 0 } };
+    const pg = Number(new URL(p, 'https://a').searchParams.get('page_number'));
+    return { code: 0, data: { page_info: { total: 50 }, products: Array.from({ length: pg === 1 ? 48 : 2 }, (_, i) => produkGudang(pg * 100 + i, 'P', { total_seller_stock: 1 })).map((x, i) => ({ ...x, create_time: S('2026-11-20T00:00:00+07:00') + i })) } };
+  });
+  const D = await O.kumpulGudang(get, { halaman: 3 });
+  assert.equal(D.whitelist, true); assert.deepEqual(D.mwh, { is_using_mwh: true, show_outlet_tab: false });
+  assert.deepEqual(D.alamat, { pickup: 7, retur: 7, first_mile: [], inbound: null }); assert.ok(!JSON.stringify(D).includes('"x"'));
+  assert.deepEqual(D.toko, { is_new_shop: true, is_managed: 0 });
+  assert.equal(D.produk.length, 50); assert.equal(panggil.filter(x => x.p.includes('search_product_list')).length, 2);
+  assert.equal(D.produk_tertua, T('2026-11-20T00:00:00+07:00'));
+});
+
+test('kumpulGudang: paging dihitung per PRODUK, bukan per baris model', async () => {
+  const { get, panggil } = palsu(p => {
+    if (!p.includes('search_product_list')) return { code: 0, data: {} };
+    const pg = Number(new URL(p, 'https://a').searchParams.get('page_number'));
+    const n = pg === 1 || pg === 2 ? 48 : 4; // total 100 produk x 2 model
+    return { code: 0, data: { page_info: { total: 100 }, products: Array.from({ length: n }, (_, i) => ({ id: pg * 100 + i, name: 'P', model_list: [{ id: 1, stock_detail: {} }, { id: 2, stock_detail: {} }] })) } };
+  });
+  const D = await O.kumpulGudang(get, { halaman: 3 });
+  assert.equal(panggil.filter(x => x.p.includes('search_product_list')).length, 3);
+  assert.equal(D.produk.length, 200); assert.equal(D._error.terpotong, undefined);
+  const D2 = await O.kumpulGudang(get, { halaman: 2 });
+  assert.match(D2._error.terpotong, /lebih dari 96 produk/);
+});
+
+test('tahapToko: nol/awal/tumbuh/sepi/normal/tidak diketahui', () => {
+  assert.equal(O.tahapToko({ pesanan_30: 0, umur_hari: 10 }).tahap, 'nol');
+  assert.equal(O.tahapToko({ pesanan_30: 0, is_new_shop: true }).tahap, 'nol');
+  assert.equal(O.tahapToko({ is_new_shop: true }).tahap, 'awal');
+  assert.equal(O.tahapToko({}).tahap, 'tidak diketahui');
+  assert.equal(O.tahapToko({ pesanan_30: -5, umur_hari: 10 }).tahap, 'tidak diketahui');
+  assert.equal(O.tahapToko({ pesanan_30: 4, umur_hari: 60 }).tahap, 'awal');
+  // Toko LAMA yang sepi/mati suri bukan toko baru: alarm tidak ditekan.
+  for (const x of [{ pesanan_30: 0, umur_hari: 400 }, { pesanan_30: 0, umur_hari: 2000 }, { pesanan_30: 3, umur_hari: 900 }, { pesanan_30: 0 }, { pesanan_30: 3, is_new_shop: false, umur_hari: 20 }]) {
+    const s = O.tahapToko(x); assert.equal(s.tahap, 'sepi', JSON.stringify(x)); assert.equal(s.tekan_alarm, false); assert.match(s.rujukan, /strategi\.md/);
+  }
+  assert.equal(O.tahapToko({ pesanan_30: 0, umur_hari: 10 }).tekan_alarm, true);
+  const t = O.tahapToko({ pesanan_30: 40, umur_hari: 20 });
+  assert.deepEqual(t, { tahap: 'tumbuh', baru: true, muda: true, tekan_alarm: false, baseline_30_hari: true, rujukan: 'toko-baru.md §4 (10 → 100 pesanan)' });
+  assert.equal(O.tahapToko({ pesanan_30: 40, umur_hari: 400 }).tahap, 'normal');
+  assert.equal(O.tahapToko({ pesanan_30: 150, is_new_shop: true }).tahap, 'normal');
+});

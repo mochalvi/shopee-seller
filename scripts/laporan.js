@@ -120,8 +120,9 @@ function agenda(D, { sekarang = Date.now(), hari = 7 } = {}) {
   }
   if (A.kesehatan) {
     const K = require('./kesehatan'), st = K.starGuard(A.kesehatan.S.data, { sekarang }), r = K.ringkasKesehatan(A.kesehatan.S.data, { sekarang });
-    if (masuk(st.evaluasi_berikut)) L.push({ waktu: st.evaluasi_berikut, teks: 'Evaluasi Star berikutnya', sumber: 'kesehatan' });
-    if (st.alasan.some(x => /banding/i.test(x.teks)) && masuk(st.banding?.batas)) L.push({ waktu: st.banding.batas, teks: 'Batas banding Star (hanya Chat Dibalas gagal)', sumber: 'kesehatan' });
+    const mall = D.profil?.tipe_toko === 'Mall' || D.profil?.program?.mall === true; // toko Mall: tanpa agenda Star
+    if (!mall && masuk(st.evaluasi_berikut)) L.push({ waktu: st.evaluasi_berikut, teks: 'Evaluasi Star berikutnya', sumber: 'kesehatan' });
+    if (!mall && st.alasan.some(x => /banding/i.test(x.teks)) && masuk(st.banding?.batas)) L.push({ waktu: st.banding.batas, teks: 'Batas banding Star (hanya Chat Dibalas gagal)', sumber: 'kesehatan' });
     if (r.musim?.reset && masuk(iso(r.musim.reset, '00:00'))) L.push({ waktu: iso(r.musim.reset, '00:00'), teks: `Reset poin penalti musim (poin kini ${r.poin?.poin ?? '?'})`, sumber: 'kesehatan' });
   }
   if (A.iklan) {

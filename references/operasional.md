@@ -1,6 +1,6 @@
 # Operasional: Pengemasan, Pengiriman, Pickup, Retur, Stok
 
-Sumber: edu 7093 (Masa Pengemasan, 02-11-2026), 7094 (Keterlambatan & NFR, 14-10-2026), 26901 (Cari Kurir Otomatis, 12-10-2026), 6868 (16-09-2026), 27339 (Mall), 27684 (Ukuran Khusus), konfigurasi SC yang teramati, eksplorasi API baca-saja 10-12-2026 ("eksplorasi"). as_of **2026-12-11**. Skrip: `scripts/operasional.js` (§10–12). `[cek]` = belum terverifikasi. Semua jam = **WIB**.
+Sumber: edu 7093 (Masa Pengemasan, 02-11-2026), 7094 (Keterlambatan & NFR, 14-10-2026), 26901 (Cari Kurir Otomatis, 12-10-2026), 6868 (16-09-2026), 27339 (Mall), 27684 (Ukuran Khusus), 14858/14866/16693/28023 (Multi-Gudang & Cabang), 6935/3229/3232/27907 (Dikelola Shopee), konfigurasi SC yang teramati, eksplorasi API baca-saja 10-12-2026 ("eksplorasi"). as_of **2026-12-11**. Skrip: `scripts/operasional.js` (§10–13). `[cek]` = belum terverifikasi. Semua jam = **WIB**.
 
 ---
 
@@ -139,6 +139,7 @@ Aturan skill:
 - [ ] Aktifkan Pengingat Stok Menipis (gratis).
 
 Data: `GET /api/v3/opt/mpsku/list/v2/search_product_list?list_type=live_all|restock` (stok, terjual), `list_type=restock` = daftar yang perlu restock.
+Toko Multi-Gudang / Dikelola Shopee: stok dibaca per lokasi dan per gudang Shopee → §13 (`operasional.js gudang`).
 
 ---
 
@@ -219,3 +220,58 @@ Semua aksi retur (terima, tolak, banding, kirim bukti) = MUTASI → dilakukan us
 - Laporan Toko disimpan server **6 bulan**; skrip memberi KUNING bila ekspor terakhir > 150 hari (unduh/arsipkan).
 - **Penghasilan Saya, Saldo, Kalkulator Biaya terkunci verifikasi password** (`check_pass_and_cache`) → skill tidak membacanya dan tidak mengakali gerbang. Pengingat bulanan (hari 1–7: KUNING): minta user mengekspor Laporan Penghasilan & Saldo bulan lalu dan memberi file xlsx. Penghasilan per pesanan tetap bisa dibaca dari rincian pesanan (`get_order_income_components`, lihat `biaya.md`).
 - Membuat laporan baru = aksi tulis → user.
+
+## 13. Multi-Gudang, alamat pickup, Dikelola Shopee (`node operasional.js gudang --port <p> --shop <id> [--halaman 3]`)
+
+### 13.1 Multi-Gudang (edu 14858, 14866, 16693; 01-10-2026)
+| Aturan | Isi |
+|---|---|
+| Ketersediaan | Hingga **30 gudang** per toko, menu Pengaturan Toko > Pengaturan Gudang / **Gudang Saya**. Hanya **penjual terpilih** (punya cabang/gudang di beberapa kota), daftar lewat tim Shopee; pengguna Open API wajib API v2. Mall tanpa akses → program Authorized Store (edu 14435) |
+| Alokasi pesanan | Saat checkout: (1) stok tersedia, (2) gudang **terdekat** ke alamat pembeli, (3) ongkir & estimasi tiba dihitung dari gudang itu. Bila satu gudang tidak cukup, pesanan **dipecah** jadi 2 pengiriman / 2 nomor pesanan |
+| Tampilan pembeli | "Dikirim Dari" = gudang terdekat yang punya stok. Gudang dengan stok 0 **tidak muncul** pada filter lokasi pencarian untuk kota itu |
+| Stok | Diisi per variasi **per gudang** (form tambah/ubah produk, Edit Massal). Stok promosi **floating**: diambil dari total semua gudang (kecuali gudang Mode Libur), tidak bisa dibedakan per gudang |
+| Mode Libur per gudang | Menghentikan pesanan baru untuk gudang itu; pesanan yang sudah masuk tetap wajib dipenuhi. Gudang **tidak bisa dihapus** (hanya Mode Libur / ubah) |
+| Gudang Pengembalian | Maks. 1; bila tidak diatur / sedang libur, retur kembali ke gudang **pickup asal** pesanan |
+| Jasa kirim | Jasa kirim hanya bisa diaktifkan bila melayani ≥1 gudang; tidak bisa dinonaktifkan bila jasa kirim lain tidak melayani ≥1 gudang (edu 16693) |
+| Pengiriman | Alur atur kirim sama; Pengiriman Massal bisa **difilter per gudang** |
+| Cabang Instant | Gudang-Cabang / Cabang Pengiriman Instant memakai akun cabang terpisah untuk pesanan Instant (Sub Akun + Ganti Toko, edu 28023) |
+| Open API | Tanpa Multi-Gudang stok = `normal_stock`; dengan Multi-Gudang = `seller_stock[{location_id, stock}]` (edu 14866) |
+
+### 13.2 Ongkir, GOX, tenggat per asal kirim
+- Ongkir pembeli & estimasi tiba mengikuti **gudang yang dialokasikan**, jadi SKU yang kosong di gudang dekat pembeli membuat ongkir lebih mahal / tiba lebih lama → konversi turun di wilayah itu.
+- Persen GOX ditentukan **kategori & ukuran produk** (edu 27684), bukan asal kirim; yang berubah per gudang adalah ongkir yang disubsidi, bukan persen biaya penjual [cek bila ada aturan khusus multi-gudang].
+- Batas kirim per pesanan tetap dari `ship_by_date`/`acl*` pesanan itu; yang berbeda per gudang adalah **tim, jam pickup, dan cut-off kurir** setempat. `tenggat-kirim --multi-gudang` menghitung `per_gudang` bila pesanan membawa id gudang (lihat §13.4) dan menyebut gudang di alasan MERAH/KUNING. Pakai flag itu **hanya** bila `operasional.js gudang` menunjukkan Multi-Gudang aktif (`is_using_mwh`/whitelist); tanpa flag rincian per gudang mati, supaya id lain yang salah tangkap tidak memecah alarm toko 1 gudang.
+
+### 13.3 Dikelola Shopee (Fulfilled by Shopee; edu 6935, 3229, 3232, 27907)
+| Aturan | Isi |
+|---|---|
+| Syarat toko | Aktif 7 hari terakhir, rata-rata **≥50 pesanan/hari**, terdaftar **≥3 bulan**; tanpa produk melanggar/palsu/custom |
+| Syarat produk | BPOM (makanan/minuman, obat, kecantikan), POSTEL (elektronik nirkabel), produk bermerek: merek resmi / distributor resmi + surat penunjukan; dinominasikan di `/portal/fbs/product/approved` |
+| Biaya | Biaya pengemasan per unit menurut 5 ukuran (volume/berat) dan volume terjual (≥50 vs <50 unit/bulan); penyimpanan per m³/bulan berjenjang (0–60 hari Rp0, lalu naik); biaya inbound, RTS & reinbound. Ditagih **invoice bulanan** dipotong dari Saldo Penjual, **bukan** per pesanan; biaya Star/Mall/program lain tetap berlaku. Angka lengkap: edu 3232 (jangan disalin ke rumus tanpa cek tanggal) |
+| Partial fulfillment | Toko tetap boleh mengirim dari gudang sendiri; pesanan otomatis dari lokasi dengan ongkir lebih rendah. Status pesanan "Diproses oleh Shopee" / "Diproses oleh Penjual"; ekspor pesanan kolom "Dikelola Shopee" Yes/No |
+| Retur | Filter `fulfilled_by_shopee_option` ada di daftar retur (`BODY_RETUR`) |
+| Tenggat | Pesanan Dikelola Shopee dikemas gudang Shopee → `tenggat-kirim` menandainya HIJAU, kategori "Dikelola Shopee", tidak dihitung terlambat |
+
+### 13.4 Data & skrip (teramati baca-saja 11-12-2026, toko uji 1 gudang, tanpa Dikelola Shopee)
+| Data | Endpoint / field | Nilai toko uji |
+|---|---|---|
+| Whitelist Multi-Gudang | `GET /api/seller_address/v1/warehouse/whitelist/check/` → `is_warehouse` (tanpa pembungkus `data`) | false |
+| Multi-Gudang dipakai | `GET /api/seller_address/v1/check_mart_outlet_shop_with_warehouse/` → `is_using_mwh`, `show_outlet_tab` | false |
+| Flag gudang toko | `get_shop_info.data.warehouse_flag`, `selleraccount/shop_info.data.shop_warehouse_flag` | 0 [cek arti nilai lain] |
+| Alamat per peran | `GET /api/v3/general/get_shop_address` → `pickup_address_id`, `return_address_id`, `delivery_address_id`, `first_mile_pickup_address_ids`, `inbound_address_id` | pickup = retur; first-mile null |
+| Daftar alamat | `GET /api/v3/settings/get_address` → `list[]` (nama, HP, alamat lengkap = PII) | **tidak dibaca skrip**; cukup id dari baris di atas |
+| Stok penjual vs gudang Shopee | `search_product_list` → `stock_detail.total_seller_stock`, `total_shopee_stock`, `model_shopee_stock_sold_out`, `advanced_stock.{sellable_stock,in_transit_stock}`, model `tag.is_partial_fulfillment` | shopee 0 |
+| Stok per lokasi | larik `{location_id, stock}` di `stock_detail` (nama larik diterima: `seller_stock_list`, `seller_stock`, `location_stock_list`, `warehouse_stock_list`) | **belum teramati** (toko uji 1 gudang) [cek di toko multi-gudang]. Bila Multi-Gudang aktif tapi larik tidak terbaca, `gudang` memberi KUNING "stok per lokasi tidak terbaca" (analisa per gudang tidak berjalan), bukan HIJAU diam-diam |
+| Gudang per pesanan | `location_id` / `warehouse_id` / `pickup_address_id`, Dikelola: `is_fbs` / `fulfilled_by_shopee` (true atau 1) | **belum teramati** [cek]. Hanya dibaca dari objek kartu, `order_ext_info`, dan `package_ext_info_list[]`, tidak dari subobjek alamat pembeli/kurir |
+| Metrik gudang | `homepage/cache-key-metrics`, `fbs-key-metrics` = -1000000 bila fitur tidak aktif (eksplorasi data-program) | – |
+
+`operasional.js gudang` (kolektor ±6 request + produk 48/halaman) → `nilaiStokGudang`:
+| Kondisi | Level | Saran |
+|---|---|---|
+| SKU berstok di satu gudang tapi 0 di gudang lain | KUNING | pindahkan/isi stok; pembeli dekat gudang kosong kena ongkir lebih mahal & produk hilang dari filter lokasi |
+| Stok gudang Shopee habis (`model_shopee_stock_sold_out`) | KUNING | pesanan jatuh ke gudang sendiri (kemas sendiri, tenggat biasa) atau tidak terjual; kirim inbound ulang [cek alur] |
+| Stok dalam perjalanan ke gudang Shopee | HIJAU (info) | belum bisa dijual |
+| Alamat retur ≠ pickup; >1 alamat pickup first-mile | HIJAU (info) | catat untuk cek stok fisik & jam pickup tiap alamat |
+| 1 gudang, tanpa Dikelola Shopee | HIJAU | perilaku lama: aturan stok §7 |
+
+Semua pengaturan gudang, stok per gudang, alamat, Mode Libur gudang, dan nominasi Dikelola Shopee = MUTASI → dilakukan user.

@@ -74,6 +74,18 @@ Checklist H-30, H-14, H-7, H-3, H-1, H, H+1, H+7 ada di `strategi.md` §4. Lapor
 | 7 hari setelah iklan baru dibuat | Akhir fase belajar → evaluasi pertama; setelah itu maks 1 perubahan/hari ≤20% |
 | 7 hari setelah saran "Optimasi Produk" muncul | Diterapkan otomatis bila tidak ditolak → tinjau |
 
+### 1.6 Ritme toko baru (tahap calon/nol/awal/tumbuh, [toko-baru.md](toko-baru.md) §1)
+Dipakai sampai syarat pindah di `toko-baru.md` §7 terpenuhi. Tanpa baseline: laporan memakai **ambang tahap** (pesanan ke-1/10/100, ulasan asli, kesehatan), bukan tren; "volume Star belum terpenuhi" dan "hari tanpa pesanan" tidak dijadikan alarm **hanya bila `tahapToko(...).tekan_alarm` true** (nol/awal). Toko lama yang sepi (tahap `sepi`) **tidak** memakai ritme ini: tetap ritme normal §1.1–1.5 dengan alarm penuh + diagnosa penurunan `strategi.md` §2.
+| Kapan | Isi |
+|---|---|
+| Calon penjual | Tanpa jadwal & tanpa browser: konsultasi `toko-baru.md` §2 (kategori, `harga.js`, program). Mulai ritme di bawah setelah toko login |
+| Harian (begitu ada produk tayang) | `operasional.js tenggat-kirim` (setiap ada pesanan: kirim hari itu juga) · `kesehatan.js chat` (≤12 jam) · 1–3 aksi dari `toko-baru.md` §3: listing, Naikkan Produk 5 SKU/4 jam, bagikan ke kanal sendiri |
+| Tiap pesanan selesai | Balas ulasan; ajak menilai tanpa meminta nilai tertentu (`toko-baru.md` §3.3) |
+| Mingguan (Senin) | `analisa-toko.js` (Aturan 0) → tentukan ulang tahap (`tahapToko`) · audit listing (`seo-listing.md` §9) · voucher Pembeli Baru/Ikuti Toko masih wajar (`promo-cek.js`) · stok riil |
+| Pesanan ke-10 | Mulai baseline: `insight.js kpi --periode past30days`; masuk playbook `toko-baru.md` §4 |
+| Setelah syarat §5 toko-baru terpenuhi | `iklan.js bep` → modal uji + tanggal akhir → `iklan.js preflight` → evaluasi setelah fase belajar (7 hari) |
+| Syarat pindah terpenuhi | `laporan.js mingguan` untuk baseline, lalu ritme §1.1–1.5 |
+
 ---
 
 ## 2. Spesifikasi laporan

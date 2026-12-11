@@ -1,6 +1,12 @@
 # Onboarding: analisa toko pertama kali
 
-**Langkah pertama selalu analisa toko**, lalu **laporan harian pertama**: setelah skill dipasang, untuk toko baru, dan bila laporan analisa terakhir > 7 hari — sebelum saran apa pun (harga, promo, iklan, edit produk). Urutan: browser (§1) → `analisa-toko.js` (§2) → profil (§3) → `laporan.js harian` (§4) → sampaikan hasil (§5) → ritme (§6).
+**Langkah pertama selalu analisa toko**, lalu **laporan harian pertama**: setelah skill dipasang, untuk toko baru, dan bila laporan analisa terakhir > 7 hari — sebelum saran apa pun (harga, promo, iklan, edit produk). Urutan: cabang (§0) → browser (§1) → `analisa-toko.js` (§2) → profil (§3) → `laporan.js harian` (§4) → sampaikan hasil (§5) → ritme (§6).
+
+## 0. Tanya dulu: sudah punya toko Shopee?
+
+- **Belum** (calon penjual), atau belum bisa login Seller Centre, atau tidak ada browser → **berhenti di sini**: tidak ada yang dianalisa. Konsultasi dari [toko-baru.md](toko-baru.md) §2 (syarat, biaya, pilihan produk, harga awal dengan `harga.js` offline). Pembuatan akun, verifikasi KTP/rekening dilakukan user sendiri.
+- **Sudah** → lanjut §1, walau toko baru dan belum ada pesanan (analisa cepat karena katalog kecil; hasilnya menentukan tahap toko).
+- Tanyakan juga sekali: **toko Mall / Star / Star+ / biasa?** dan **kirim dari berapa gudang?** Jawabannya dicocokkan dengan hasil analisa (§3).
 
 ## 1. Siapkan browser yang sudah login
 
@@ -58,7 +64,10 @@ Tanyakan dan isi di `profil.json` (jangan menebak):
 
 | Field | Arti | Catatan |
 |---|---|---|
+| `tipe_toko` | `Mall` / `Star+` / `Star` / `Non-Star` — konfirmasi baris "Tipe toko" di laporan | API hanya bisa menaikkan ke Mall, tidak pernah menurunkan isian user. Mall belum terdeteksi → isi `"Mall"`. Star+ tidak terbaca API → isi `"Star+"` bila ya |
+| `mall_sejak` (Mall saja) | tanggal mulai status Mall, `"YYYY-MM-DD"` | rubrik pemantauan Mall 60 hari pertama jadi MERAH; tanpa field ini hanya KUNING ([kesehatan-akun.md](kesehatan-akun.md) §1.3) |
 | `produk[].target` | uang bersih per pcs yang ingin diterima (HPP + untung) | wajib untuk verdict harga/promo |
+| `produk[].hpp` | modal per pcs (Rp) termasuk kemasan; angka atau teks `"13.000"` | wajib untuk BEP iklan: tanpa hpp sah, `iklan.js preflight` selalu BLOKIR. Satu baris `{ "item_id": <id>, "hpp": 13000 }` tanpa `model_id` berlaku untuk semua variasi. Cek: `iklan.js bep --shop <id>` |
 | `produk[].qty` | min. beli per pesanan | biaya proses Rp1.250 dibagi qty |
 | `produk[].admin`, `gox_grup` | isi bila kategori belum dipetakan di `data/tarif.json` | cek Kalkulator Biaya SC |
 | `program.pph22` | true bila PPh 22 0,5% masih dipungut | false bila Surat Pernyataan Omzet sudah diupload |
@@ -68,6 +77,8 @@ Tanyakan dan isi di `profil.json` (jangan menebak):
 | anggaran iklan, kapasitas packing/hari, siapa membalas chat | konteks strategi | simpan di `catatan` |
 
 Lalu `node <skill>/scripts/harga.js --profil shopee-data/<id>/profil.json` untuk tabel harga vs target.
+
+**Gudang:** bila user mengirim dari > 1 alamat/gudang atau memakai Dikelola Shopee, jalankan `node <skill>/scripts/operasional.js gudang --port <p> --shop <id>`. Multi-Gudang aktif → tenggat kirim dibaca per gudang (`operasional.js tenggat-kirim --multi-gudang`; `next-actions.js` otomatis memakai snapshot `gudang`). 1 gudang → lewati.
 
 ## 4. Laporan harian pertama
 
@@ -84,7 +95,8 @@ Menjalankan kolektor ringan berurutan (alarm, tenggat kirim, kesehatan/Star, cha
 ## 5. Sampaikan hasil
 
 Format jawaban ke user:
-1. **Status toko** dalam 3–5 baris (penjualan 30 hari, tren 7 hari, konversi, kesehatan/Star).
+1. **Status toko** dalam 3–5 baris: **tipe toko** dan **tahap toko** (baris "Tipe toko" / "Tahap toko" di laporan analisa), penjualan 30 hari, tren 7 hari, konversi, kesehatan (Star untuk non-Mall; rubrik Mall untuk Mall — jangan saran Star ke toko Mall).
+   - Tahap `nol`/`awal`/`tumbuh` → saran dari [toko-baru.md](toko-baru.md) §3–5 (bukan tren/baseline). Tahap `sepi` = toko lama yang anjlok → diagnosa penurunan [strategi.md](strategi.md) §2.
 2. **Aksi MERAH** dari laporan harian (tenggat hari ini, risiko penalti/Star, stok 0 live, harga di bawah target) — masing-masing dengan aksi, label biaya, dan siapa yang mengerjakan.
 3. **3 peluang tercepat** urut tuas: gratis → subsidi → komisi → berbayar ([strategi.md](strategi.md), [klasifikasi-fitur.md](klasifikasi-fitur.md)).
 4. **Pesaing** untuk 2–3 produk utama (`pesaing.js`).
@@ -93,5 +105,5 @@ Format jawaban ke user:
 
 ## 6. Setelah onboarding
 
-- Harian `laporan.js harian`, Senin `laporan.js mingguan` (ikut menjalankan ulang `analisa-toko.js` → Aturan 0 tetap ≤ 7 hari), tgl 1 `laporan.js bulanan`; jadwal lengkap di [ritme-kerja.md](ritme-kerja.md).
+- Harian `laporan.js harian`, Senin `laporan.js mingguan` (ikut menjalankan ulang `analisa-toko.js` → Aturan 0 tetap ≤ 7 hari), tgl 1 `laporan.js bulanan`; jadwal lengkap di [ritme-kerja.md](ritme-kerja.md). Ritme toko baru ([ritme-kerja.md](ritme-kerja.md) §1.6) hanya untuk tahap nol/awal/tumbuh, **bukan** untuk tahap sepi.
 - Simpan keputusan penting user (target, anggaran, program yang diikuti) di `profil.json` → `catatan`.

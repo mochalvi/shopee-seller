@@ -100,6 +100,15 @@ Pintasan skrip (eksplorasi 10-12-2026):
 
 ## 3. Template rencana
 
+**Percabangan dulu (toko baru / tanpa data):** template §3.1–3.5 mengandalkan penjualan & baseline 30 hari. Tentukan tahap dengan `tahapToko({ is_new_shop, pesanan_30: tren.d30.pesanan, umur_hari })` dari `scripts/operasional.js` (aturan lengkap: [toko-baru.md](toko-baru.md) §1):
+| Tahap | Kondisi ringkas | Pakai |
+|---|---|---|
+| calon | belum punya toko / belum login | `toko-baru.md` §2 (konsultasi tanpa browser, `harga.js`) |
+| nol / awal | toko **muda** (`is_new_shop`, atau < 90 hari bila `is_new_shop` tak terbaca) dengan 0–9 pesanan per 30 hari, atau toko baru tanpa data | `toko-baru.md` §3 (0 → 10 pesanan); alarm "volume Star" & "hari tanpa pesanan" bukan prioritas |
+| tumbuh | toko muda dengan 10–99 pesanan per 30 hari | `toko-baru.md` §4 (10 → 100), baseline mulai dicatat |
+| sepi | toko **lama** dengan 0–9 pesanan per 30 hari (tidur / anjlok) | §2 (diagnosa penurunan) lalu §3; **semua alarm tetap aktif**, jangan dialihkan ke playbook toko baru |
+| normal | selebihnya | §3.1–3.5 di bawah |
+
 Isi tiap baris: **Aksi · Label biaya (G0/G1/S/K/P) · Pemilik (User / Claude-baca / Skrip) · Tanggal-jam WIB · Syarat lolos**. Maks 3 aksi prioritas per hari.
 
 ### 3.1 72 jam

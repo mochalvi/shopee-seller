@@ -56,6 +56,19 @@ Sama dengan Star, kecuali: **Poin Penalti < 2** (edu; API checking_page menampil
 - Pemantauan 60 hari pertama: chat ≥60%, poin <2, penilaian ≥4,4, produk ≥10, PO <5%. Gagal 60 hari berturut → dikeluarkan.
 - Terbukti imitasi → refund **2×** ke pembeli + dikeluarkan.
 - Status Kesehatan Toko (Sangat Baik dst.) **bukan** indikator status Mall.
+- **Di skill** (`lib-analisa.js`, konstanta `MALL`): toko dengan `profil.json` `tipe_toko: "Mall"` / `program.mall: true` (atau snapshot `toko.official_shop: true`) **tidak** dinilai dengan ambang/proyeksi Star (§1.1) dan tidak diberi aksi "kejar Star" (`next-actions.js`). Rubrik yang dipakai (= ambang **pemantauan 60 hari pertama**): chat <60%, poin ≥2, penilaian <4,4, produk aktif <10. Level: **MERAH** bila `profil.json` `mall_sejak` (isian user, tanggal mulai status Mall) ≤ 60 hari lalu; selain itu (Mall lama / umur tidak diketahui) **KUNING [cek]** — belum ada sumber bahwa ambang ini tetap berlaku setelah 60 hari. Chat/penilaian di bawah target Kesehatan Toko tapi di atas batas Mall = KUNING. Teks temuan rubrik memuat "pemantauan Mall" agar tidak dibuang dedup `next-actions.js`; untuk toko Mall seluruh alasan `starGuard` (pertahanan/banding/daftar hitam Star) dibuang, poin & sanksi tetap dari `ringkasKesehatan`. Produk PO <5% dan kewajiban Instant belum terbaca di snapshot [cek].
+
+### 1.3a Deteksi tipe toko (eksplorasi baca-saja 11-12-2026, toko uji Star non-Mall)
+| Tipe | Field | Bukti |
+|---|---|---|
+| Mall | `GET /api/selleraccount/shop_info/` → `data.official_shop` = true | toko uji: `false`; nilai `true` pada toko Mall **[cek]** (belum ada toko Mall untuk dibuktikan). Field lain di respons yang sama: `is_mart_shop`, `is_direct_shop`, `is_3pf_shop`, `cb_option` (arti belum dicek) |
+| Star | `GET /api/sellergrowth/v1/shop_performance/index/` → `shop_performance_ps_status` = 2 | toko uji: 2 (Star aktif) |
+| Star+ | tidak ada di dua endpoint di atas **[cek]** (`kesehatan.js` membaca `ps_type` dari halaman Star) | isian user `tipe_toko: "Star+"` di profil dipertahankan selama API masih Star atau kode ps belum dikenal |
+| Non-Star | bukan Mall dan `shop_performance_ps_status` 0/1 **[cek]** (kode non-Star belum diverifikasi pada toko non-Star nyata) | kode lain / data hilang → tipe di profil lama, atau `null` |
+
+Aturan `tipeToko` (lib-analisa.js): API hanya boleh **menaikkan** ke Mall (`official_shop === true`). Isian user Mall (`tipe_toko: "Mall"` atau `program.mall: true`) **tidak** diturunkan oleh `official_shop` false/kosong; laporan & stderr analisa-toko menulis `[cek] API official_shop=…, tipe Mall dari isian user`. `tipe_toko` dan `program.mall` selalu selaras.
+
+Bila data kesehatan gagal diambil, `tipe_toko` dari profil lama dipakai (null = tidak diketahui).
 
 ### 1.4 Barang/klaim terlarang untuk Star (edu 7001)
 - Obat racikan/resep, obat kuat/perangsang, miras, rokok.

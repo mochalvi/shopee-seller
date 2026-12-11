@@ -127,10 +127,12 @@ Di Claude Code, cukup minta:
 Skill selalu memulai dengan **analisa toko** (aturan 0 di `SKILL.md`). Langkahnya:
 
 1. `analisa-toko.js` membaca toko dan menulis `shopee-data/<shop_id>/profil.json`, snapshot, dan laporan.
-2. Claude menanyakan **target bersih per pcs** (HPP + untung) dan min. beli untuk produk utama, lalu menyimpannya di `profil.json`.
-3. Claude menyampaikan status toko, temuan MERAH (tenggat hari ini, risiko penalti/Star, stok 0, harga di bawah target), 3 peluang tercepat, posisi terhadap pesaing, dan pertanyaan yang perlu kamu jawab.
+2. Claude menanyakan **target bersih per pcs** (HPP + untung), **modal per pcs** (`hpp`, untuk BEP iklan), dan min. beli untuk produk utama, mengonfirmasi **tipe toko** (Mall / Star+ / Star / Non-Star), lalu menyimpannya di `profil.json`.
+3. Claude menyampaikan tipe dan **tahap toko**, status toko, temuan MERAH (tenggat hari ini, risiko penalti/Star, stok 0, harga di bawah target), 3 peluang tercepat, posisi terhadap pesaing, dan pertanyaan yang perlu kamu jawab.
 
 Detail: [references/00-onboarding.md](references/00-onboarding.md).
+
+**Belum punya toko?** Cukup tanya (mis. *"saya mau mulai jualan di Shopee"*): Claude berkonsultasi dari [references/toko-baru.md](references/toko-baru.md) §2 tanpa browser dan tanpa analisa. **Toko baru dengan sedikit/tanpa pesanan:** analisa tetap jalan; laporan menampilkan `Tahap toko: nol/awal/tumbuh` dan saran mengikuti playbook 0 → 10 → 100 pesanan di `toko-baru.md`. Toko lama dengan < 10 pesanan per 30 hari = tahap `sepi`: diperlakukan sebagai penjualan turun, semua alarm tetap aktif.
 
 ## Contoh perintah ke Claude
 
@@ -157,9 +159,9 @@ Jalankan dari folder project. `S=.claude/skills/shopee-seller`. Setiap skrip men
 | `price-ledger.js` | Ledger harga harian per variasi → patokan terendah 7/14/30 hari untuk kampanye | `bangun` · `lihat` · `dampak` |
 | `kampanye.js` | Kampanye & subsidi (nominasi tetap oleh kamu) | `kolektor` · `tenggat` · `guard` · `pola` · `ght` · `nominasi-pintar` · `fs-slots` |
 | `kesehatan.js` | Kesehatan akun, Star/Star+, poin penalti, chat, penilaian | `snapshot` · `star` · `chat` · `rating` · `pulih` |
-| `operasional.js` | Pesanan: batas kirim/batal otomatis, retur, riwayat ekspor | `tenggat-kirim` · `retur` · `ekspor` |
+| `operasional.js` | Pesanan: batas kirim/batal otomatis, retur, riwayat ekspor, Multi-Gudang / Dikelola Shopee + stok per lokasi | `tenggat-kirim [--multi-gudang]` · `retur` · `ekspor` · `gudang` |
 | `insight.js` | KPI, diagnosis produk, kata kunci, audit alat promo, broadcast, hadiah penilaian, alarm harian | `kpi` · `diagnosis` · `kata-kunci` · `promo-audit` · `broadcast` · `review-prize` · `alarm` |
-| `iklan.js` | Iklan Shopee: snapshot, **preflight top up**, BEP, pengaman ubah, modal, Hemat GOX, mingguan | `snapshot` · `preflight` · `bep` · `ubah` · `modal` · `hemat-gox` · `mingguan` |
+| `iklan.js` | Iklan Shopee: snapshot, **preflight top up**, BEP, pengaman ubah, modal, Hemat GOX, mingguan | `snapshot` · `preflight` · `bep [--shop <id>]` (BEP semua produk dari `hpp` di profil) · `ubah` · `modal` · `hemat-gox` · `mingguan` |
 | `affiliate.js` | Hitung komisi Affiliate (AMS), status, konversi, konten Live/Video | `komisi` · `status` · `konversi` · `konten` |
 | `keuangan.js` | Rekonsiliasi penghasilan, pantau artikel tarif, program & free trial | `rekon` · `tarif-sync` · `program` |
 | `pesaing.js` | Scan pesaing per kata kunci | lihat di bawah |
@@ -266,17 +268,21 @@ Uji offline, hanya data sintetis.
   "shop_id": 123456789,
   "nama": "Toko Contoh",
   "port": 9222,
-  "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false },
+  "tipe_toko": "Star",
+  "program": { "gox": true, "promo_xtra": true, "promo_xtra_plus": false, "pph22": false, "umk": false, "iklan_gox": false, "mall": false },
   "produk": [
     { "item_id": 111, "model_id": 222, "nama": "Minyak Goreng 2 L", "harga": 52999,
       "kategori": "Makanan & Minuman > Kebutuhan Memasak > Minyak", "ukuran": "biasa",
-      "admin": null, "gox_grup": null, "qty": 1, "target": 40000 }
+      "admin": null, "gox_grup": null, "qty": 1, "target": 40000, "hpp": 36000 }
   ]
 }
 ```
 
 - `target` = **uang bersih per pcs** yang ingin kamu terima (HPP + untung). Kamu yang mengisi.
 - `qty` = min. beli per pesanan. Biaya proses Rp1.250 dibagi ke qty ini.
+- `hpp` = modal per pcs termasuk kemasan (angka atau teks seperti `"13.000"`). Dipakai BEP iklan (`iklan.js bep --shop <id>`); tanpa `hpp` yang sah, preflight top up selalu BLOKIR. Satu baris `{ "item_id": 111, "hpp": 36000 }` tanpa `model_id` berlaku untuk semua variasi produk itu.
+- `tipe_toko` = `Mall` / `Star+` / `Star` / `Non-Star`. API hanya bisa menaikkan ke Mall dan tidak pernah menurunkan isianmu; Star+ tidak terbaca API, jadi isi sendiri. Toko Mall juga mengisi `"mall_sejak": "YYYY-MM-DD"` (awal status Mall, untuk rubrik pemantauan Mall 60 hari) dan tidak diberi saran Star.
+- Bawaan 1 gudang. Kalau kirim dari beberapa gudang, jalankan `operasional.js gudang`; bila Multi-Gudang aktif, tenggat dipecah per gudang (`tenggat-kirim --multi-gudang`).
 - `admin`/`gox_grup` hanya perlu diisi bila kategori belum dipetakan di `data/tarif.json`.
 - `program.pph22` diisi `true` bila PPh 22 masih dipungut (belum upload Surat Pernyataan Omzet).
 
@@ -295,6 +301,7 @@ Biaya dihitung dari harga **setelah** diskon/voucher yang ditanggung penjual. GO
 | File | Isi |
 |---|---|
 | [00-onboarding.md](references/00-onboarding.md) | Langkah analisa pertama |
+| [toko-baru.md](references/toko-baru.md) | Calon penjual & toko baru: tahap, 0 → 10 → 100 pesanan, iklan pertama |
 | [klasifikasi-fitur.md](references/klasifikasi-fitur.md) | ±150 fitur Seller Centre: label biaya, siapa yang bayar, kegunaan |
 | [biaya.md](references/biaya.md) | Semua komponen biaya, rumus harga, contoh |
 | [alat-promo.md](references/alat-promo.md) | Alat promo self-serve, aturan tumpuk, jebakan margin |
