@@ -5,7 +5,8 @@
 //   node laporan.js mingguan --shop <id> --port <p> ...      (+ analisa, kpi 7 hari, diagnosis, promo, rating, kata kunci, pesaing, program, affiliate, retur, iklan mingguan)
 //   node laporan.js bulanan  --shop <id> --port <p> ...      (+ rekon penghasilan, tarif-sync, pola kampanye, konversi affiliate, konten)
 //   node laporan.js agenda   --shop <id> [--hari 7]          (offline: tenggat & ritme)
-// --offline = pakai snapshot yang ada saja. Laporan ditulis ke shopee-data/<shop>/laporan/. --json = cetak JSON.
+// --offline = pakai snapshot yang ada saja. Laporan ditulis ke shopee-data/<shop>/laporan/; --tanpa-tulis = cetak saja (uji/eval).
+// --sekarang <ISO> = satu jam acuan untuk seluruh laporan (agenda, umur data, tenggat). --json = cetak JSON.
 // Exit: 0 OK · 2 ada aksi MERAH · 3/4/5 kolektor berhenti (sesi/captcha, toko salah, rate limit) · 1 error.
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +17,7 @@ const JEDA = 3000;
 // [id, perintah (relatif scripts/), opsi]. offline: tanpa browser. syarat: nama fungsi di SYARAT. id = nama area snapshot bila ada.
 const HARIAN = [
   ['alarm', 'insight.js alarm'], ['tenggat-kirim', 'operasional.js tenggat-kirim'], ['kesehatan', 'kesehatan.js snapshot'], ['chat', 'kesehatan.js chat'],
-  ['kampanye', 'kampanye.js kolektor'], ['iklan', 'iklan.js snapshot', { syarat: 'iklan' }], ['ledger', 'price-ledger.js bangun', { offline: true, syarat: 'snapshots' }],
+  ['kampanye', 'kampanye.js kolektor'], ['iklan', 'iklan.js snapshot', { syarat: 'iklan' }], ['ledger', 'price-ledger.js bangun', { offline: true, syarat: 'snapshots', menulis: true }],
 ];
 const MINGGUAN = [
   ['snapshots', 'analisa-toko.js'], ['kpi', 'insight.js kpi --periode past7days'], ['diagnosis', 'insight.js diagnosis'], ['promo-audit', 'insight.js promo-audit'],
@@ -43,7 +44,7 @@ const SYARAT = {
 };
 
 // Rencana langkah (murni): [{id, argv, offline, lewati: alasan|null}].
-function rencana(mode, D, { port, offline = false, hanya = null, lewati = [] } = {}) {
+function rencana(mode, D, { port, offline = false, hanya = null, lewati = [], tanpaTulis = false } = {}) {
   if (!LANGKAH[mode]) throw new Error(`Mode tidak dikenal: ${mode} (harian|mingguan|bulanan|agenda).`);
   return LANGKAH[mode].map(([id, cmd, o = {}]) => {
     const [skrip, ...sub] = cmd.split(' '), argv = [skrip, ...sub, '--shop', String(D.shop)];
@@ -53,6 +54,7 @@ function rencana(mode, D, { port, offline = false, hanya = null, lewati = [] } =
     if (hanya && !hanya.includes(id)) alasan = 'tidak dipilih (--hanya)';
     else if (lewati.includes(id)) alasan = '--lewati';
     else if (!o.offline && offline) alasan = 'mode --offline';
+    else if (o.menulis && tanpaTulis) alasan = '--tanpa-tulis (langkah ini menulis file)';
     else if (o.syarat && !SYARAT[o.syarat](D)) alasan = { iklan: 'tidak ada tanda iklan aktif', snapshots: 'belum ada snapshot analisa', kata_kunci: 'profil.json belum punya "kata_kunci"' }[o.syarat];
     return { id, argv, offline: !!o.offline, lewati: alasan };
   });
@@ -95,21 +97,48 @@ const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
 const wibTgl = ms => new Date(ms + 7 * 36e5).toISOString().slice(0, 10);
 const iso = (tgl, jam) => `${tgl}T${jam}:00+07:00`;
 // Ritme tetap (references/ritme-kerja.md §1). [cek] = jadwal belum terverifikasi resmi.
-function ritme(tgl) {
-  const d = new Date(tgl + 'T00:00:00Z'), hari = d.getUTCDay(), tg = d.getUTCDate(), L = [[iso(tgl, '09:30'), 'Laporan harian: node <skill>/scripts/laporan.js harian']];
+// ctx (dari konteksAgenda): tipe toko, vip (program.promo_xtra; VIP hanya untuk toko Promo XTRA), rating toko, tahap.
+// Nilai null = tidak diketahui -> butir tetap ditampilkan (lebih aman daripada hilang diam-diam).
+const TAHAP_BARU = ['calon', 'nol', 'awal'];
+function ritme(tgl, ctx = {}) {
+  const d = new Date(tgl + 'T00:00:00Z'), hari = d.getUTCDay(), tg = d.getUTCDate(), L = [];
+  const keluar = () => L.map(([waktu, teks]) => ({ waktu, teks: `${HARI_ID[hari]}: ${teks}`, sumber: 'ritme' }));
+  // Toko calon/nol/awal: ritme toko baru §1.6 (tanpa baseline, tanpa jadwal kampanye/Star/VIP).
+  if (TAHAP_BARU.includes(ctx.tahap)) {
+    if (ctx.tahap === 'calon') return keluar();
+    L.push([iso(tgl, '09:30'), 'Ritme toko baru (ritme-kerja.md §1.6): operasional.js tenggat-kirim + kesehatan.js chat (≤12 jam) + 1–3 aksi toko-baru.md §3']);
+    if (hari === 1) L.push([iso(tgl, '10:00'), 'analisa-toko.js (Aturan 0) → tentukan ulang tahap · audit listing (seo-listing.md §9) · voucher Pembeli Baru/Ikuti Toko masih wajar (promo-cek.js)']);
+    return keluar();
+  }
+  L.push([iso(tgl, '09:30'), 'Laporan harian: node <skill>/scripts/laporan.js harian']);
   if (hari === 1) L.push([iso(tgl, '10:00'), 'Laporan mingguan (setelah evaluasi Kesehatan/Star Senin): laporan.js mingguan']);
   if (hari === 2) L.push([iso(tgl, '23:59'), 'Nominasi Serbu Rabu tutup [cek]']);
-  if (hari === 4) L.push([iso(tgl, '23:59'), 'Batas nominasi Garansi 100% Ori (edu 6840)']);
-  if (hari === 5) L.push([iso(tgl, '14:00'), 'Batas banding Star / penalti minggu ini [cek]']);
+  // Garansi 100% Ori: syarat rating toko >4,5 (references/kategori.md §0, edu 6840).
+  if (hari === 4 && !(ctx.rating != null && ctx.rating <= 4.5)) L.push([iso(tgl, '23:59'), `Batas nominasi Garansi 100% Ori (edu 6840; syarat rating >4,5${ctx.rating == null ? ' [cek rating]' : ''})`]);
+  // Banding Star hanya relevan untuk toko Star/Star+ (Non-Star & Mall tidak punya status Star untuk dipertahankan).
+  if (hari === 5 && !['Non-Star', 'Mall'].includes(ctx.tipe)) L.push([iso(tgl, '14:00'), 'Batas banding Star / penalti minggu ini [cek]']);
   if (tg === 1) L.push([iso(tgl, '10:00'), 'Laporan bulanan + cek perubahan tarif: laporan.js bulanan']);
-  if (tg >= 10 && tg <= 13) L.push([iso(tgl, '12:00'), 'Cek nominasi VIP Day 15 & double date bulan depan']);
-  if (tg >= 20 && tg <= 23) L.push([iso(tgl, '12:00'), 'Cek nominasi VIP Payday 25 & Co-Fund (H-2)']);
-  return L.map(([waktu, teks]) => ({ waktu, teks: `${HARI_ID[hari]}: ${teks}`, sumber: 'ritme' }));
+  // VIP hanya untuk toko yang ikut Promo XTRA.
+  if (ctx.vip !== false && tg >= 10 && tg <= 13) L.push([iso(tgl, '12:00'), 'Cek nominasi VIP Day 15 & double date bulan depan']);
+  if (tg >= 20 && tg <= 23) L.push([iso(tgl, '12:00'), ctx.vip !== false ? 'Cek nominasi VIP Payday 25 & Co-Fund (H-2)' : 'Cek nominasi Payday 25 & Co-Fund (H-2)']);
+  return keluar();
+}
+// Konteks agenda dari profil + snapshot terbaru (murni).
+function konteksAgenda(D, sekarang = Date.now()) {
+  const A = D.area || {}, P = D.profil || {}, SN = A.snapshots?.S;
+  const tipe = P.program?.mall === true ? 'Mall' : P.tipe_toko || null;
+  const vip = typeof P.program?.promo_xtra === 'boolean' ? P.program.promo_xtra : null;
+  const rtSnap = SN?.kesehatan && !SN.kesehatan._error && SN.kesehatan.rating > 0 ? SN.kesehatan.rating : null;
+  const rtArea = Number((A.rating?.S?.data ?? A.rating?.S)?.bintang) || null;
+  let tahap = P.tahap === 'calon' ? 'calon' : null;
+  if (!tahap && SN) { try { const An = require('./lib-analisa'); tahap = An.tahap(An.migrasi(SN), sekarang).tahap; } catch { tahap = null; } }
+  return { tipe, vip, rating: rtSnap ?? rtArea, tahap };
 }
 function agenda(D, { sekarang = Date.now(), hari = 7 } = {}) {
   const A = D.area || {}, L = [], akhir = sekarang + hari * 864e5, k = require('./lib-kolektor');
   const masuk = w => w && Date.parse(w) >= sekarang - 36e5 && Date.parse(w) <= akhir;
-  for (let i = 0; i < hari; i++) L.push(...ritme(wibTgl(sekarang + i * 864e5)));
+  const ctx = konteksAgenda(D, sekarang);
+  for (let i = 0; i < hari; i++) L.push(...ritme(wibTgl(sekarang + i * 864e5), ctx));
   if (A.kampanye) {
     const T = require('./kampanye').tenggat(A.kampanye.S.data, { sekarang: sekarang / 1000, horizon: hari }), perHari = {};
     for (const r of T.rows.filter(x => x.level !== 'LEWAT')) (perHari[wibTgl(r.batas * 1000)] ||= []).push(r);
@@ -120,7 +149,8 @@ function agenda(D, { sekarang = Date.now(), hari = 7 } = {}) {
   }
   if (A.kesehatan) {
     const K = require('./kesehatan'), st = K.starGuard(A.kesehatan.S.data, { sekarang }), r = K.ringkasKesehatan(A.kesehatan.S.data, { sekarang });
-    const mall = D.profil?.tipe_toko === 'Mall' || D.profil?.program?.mall === true; // toko Mall: tanpa agenda Star
+    // Toko Mall & toko baru (calon/nol/awal, ritme §1.6): tanpa agenda Star.
+    const mall = D.profil?.tipe_toko === 'Mall' || D.profil?.program?.mall === true || TAHAP_BARU.includes(ctx.tahap);
     if (!mall && masuk(st.evaluasi_berikut)) L.push({ waktu: st.evaluasi_berikut, teks: 'Evaluasi Star berikutnya', sumber: 'kesehatan' });
     if (!mall && st.alasan.some(x => /banding/i.test(x.teks)) && masuk(st.banding?.batas)) L.push({ waktu: st.banding.batas, teks: 'Batas banding Star (hanya Chat Dibalas gagal)', sumber: 'kesehatan' });
     if (r.musim?.reset && masuk(iso(r.musim.reset, '00:00'))) L.push({ waktu: iso(r.musim.reset, '00:00'), teks: `Reset poin penalti musim (poin kini ${r.poin?.poin ?? '?'})`, sumber: 'kesehatan' });
@@ -146,9 +176,14 @@ function mingguIso(tgl) {
 }
 const namaFile = (mode, tgl) => `${mode}-${mode === 'mingguan' ? mingguIso(tgl) : mode === 'bulanan' ? tgl.slice(0, 7) : tgl}.md`;
 
-function susun(mode, { shop, sekarang, kumpul, na, ag, port, offline, maks }) {
+// Waktu data terbaru di antara snapshot area (diambil, atau tanggal 00:00 WIB) -> 'YYYY-MM-DD HH:MM'.
+function dataPer(D) {
+  const t = Object.values(D?.area || {}).map(x => Date.parse(x.S?.diambil || (x.tanggal ? x.tanggal + 'T00:00:00+07:00' : ''))).filter(Number.isFinite);
+  return t.length ? new Date(Math.max(...t) + 7 * 36e5).toISOString().slice(0, 16).replace('T', ' ') : null;
+}
+function susun(mode, { shop, sekarang, kumpul, na, ag, port, offline, maks, nama = null, per = null }) {
   const jam = new Date(sekarang + 7 * 36e5).toISOString().slice(0, 16).replace('T', ' ');
-  const L = [`# Laporan ${mode} · toko #${shop} · ${jam} WIB`, '', `Mode: ${offline ? 'offline (snapshot tersimpan)' : `live, port ${port}`}. Dibuat oleh scripts/laporan.js (baca-saja). Aksi tulis dikerjakan user / setelah izin spesifik.`];
+  const L = [`# Laporan ${mode} · toko #${shop} · ${jam} WIB`, '', `Toko: ${nama || '(nama belum ada di profil.json)'} (#${shop}) · data per ${per ? per + ' WIB' : 'belum ada snapshot'} · jam acuan ${jam} WIB (--sekarang)`, '', `Mode: ${offline ? 'offline (snapshot tersimpan)' : `live, port ${port}`}. Dibuat oleh scripts/laporan.js (baca-saja). Aksi tulis dikerjakan user / setelah izin spesifik.`];
   if (!offline && new Date(sekarang + 7 * 36e5).getUTCHours() < 9) L.push('', '> Data Business Insights kemarin baru lengkap ±09:00 WIB: KPI/tren bisa belum siap.');
   if (kumpul) {
     L.push('', `## Status pengumpulan (${kumpul.total_request} request${kumpul.berhenti ? ` · BERHENTI: ${kumpul.berhenti}` : ''})`, '', '| Langkah | Status | Exit | Request | Catatan |', '|---|---|---|---|---|');
@@ -164,7 +199,7 @@ function susun(mode, { shop, sekarang, kumpul, na, ag, port, offline, maks }) {
   return L.join('\n') + '\n';
 }
 
-module.exports = { LANGKAH, SYARAT, rencana, jumlahRequest, kumpulkan, ritme, agenda, mingguIso, namaFile, susun };
+module.exports = { LANGKAH, SYARAT, rencana, jumlahRequest, kumpulkan, ritme, konteksAgenda, agenda, dataPer, mingguIso, namaFile, susun };
 
 if (require.main !== module) return;
 const c = require('./cdp');
@@ -179,18 +214,20 @@ c.main(async () => {
   if (!offline && (!a.port || a.port === true)) throw new Error('Wajib --port <p> (atau --offline untuk snapshot tersimpan saja).');
   let D = NA.muat(a.shop), kumpul = null;
   if (mode !== 'agenda') {
-    const L = rencana(mode, D, { port: a.port, offline, hanya: daftar(a.hanya), lewati: daftar(a.lewati) || [] });
+    const L = rencana(mode, D, { port: a.port, offline, hanya: daftar(a.hanya), lewati: daftar(a.lewati) || [], tanpaTulis: !!a['tanpa-tulis'] });
     kumpul = await kumpulkan(L, { maksRequest: Number(a['maks-request']) || 150 });
     D = NA.muat(a.shop); // snapshot baru
   }
   const ag = agenda(D, { sekarang, hari: Number(a.hari) || (mode === 'harian' ? 3 : 7) });
   const na = NA.aturan(D, { sekarang }), maks = Number(a.maks) || MAKS_AKSI[mode] || 5;
-  const md = mode === 'agenda' ? [`# Agenda ${Number(a.hari) || 7} hari · toko #${a.shop}`, '', ...ag.map(x => `- ${x.waktu.slice(0, 16).replace('T', ' ')} — ${x.teks}`)].join('\n') + '\n'
-    : susun(mode, { shop: a.shop, sekarang, kumpul, na, ag, port: a.port, offline, maks });
-  const file = path.join(c.dataDir(a.shop, 'laporan'), mode === 'agenda' ? `agenda-${tgl}.md` : namaFile(mode, tgl));
-  fs.writeFileSync(file, md);
+  const nama = D.profil?.nama || D.area.snapshots?.S?.toko?.nama || null, per = dataPer(D);
+  const md = mode === 'agenda' ? [`# Agenda ${Number(a.hari) || 7} hari · toko #${a.shop}`, '', `Toko: ${nama || '(nama belum ada di profil.json)'} (#${a.shop}) · data per ${per ? per + ' WIB' : 'belum ada snapshot'}`, '', ...ag.map(x => `- ${x.waktu.slice(0, 16).replace('T', ' ')} — ${x.teks}`)].join('\n') + '\n'
+    : susun(mode, { shop: a.shop, sekarang, kumpul, na, ag, port: a.port, offline, maks, nama, per });
+  // --tanpa-tulis: tidak menyentuh shopee-data (mis. eval/uji atas data orang lain); default tetap menulis laporan.
+  const file = a['tanpa-tulis'] ? null : path.join(c.dataDir(a.shop, 'laporan'), mode === 'agenda' ? `agenda-${tgl}.md` : namaFile(mode, tgl));
+  if (file) fs.writeFileSync(file, md);
   if (a.json) console.log(JSON.stringify({ file, kumpul: kumpul && { ...kumpul, hasil: kumpul.hasil.map(({ keluaran, ...h }) => h) }, aksi: na.aksi.slice(0, maks), belum: na.belum, agenda: ag }, null, 2));
-  else console.log(md + `\nDisimpan: ${file}`);
+  else console.log(md + (file ? `\nDisimpan: ${file}` : '\n(tidak disimpan: --tanpa-tulis)'));
   if (kumpul?.berhenti) process.exitCode = Number((kumpul.berhenti.match(/exit (\d)/) || [])[1]) || 3;
   else if (na.aksi.some(x => x.level === 'MERAH')) process.exitCode = 2;
 });

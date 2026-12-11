@@ -10,14 +10,17 @@ const k = require('./lib-kolektor');
 
 const BANTUAN = `Operasional pesanan (baca-saja).
 
-  node operasional.js tenggat-kirim --port <p> --shop <shop_id> [--maks 40] [--multi-gudang]   pesanan Perlu Dikirim + batas kirim/batal otomatis
+  node operasional.js tenggat-kirim --port <p> --shop <shop_id> [--maks 40] [--multi-gudang] [--poin <n>]   pesanan Perlu Dikirim + batas kirim/batal otomatis
         --multi-gudang (hanya bila subperintah gudang menunjukkan Multi-Gudang aktif) = rincian & alasan per gudang.
-        MERAH: < 2 jam sebelum batal otomatis (atau sudah lewat), Instant belum dicetak. KUNING: terlambat (LSR) / < 6 jam.
-  node operasional.js retur  --port <p> --shop <shop_id> [--halaman 3]   ringkasan per jenis/alasan/status/kurir + tenggat < 24 jam + saran
+        MERAH: lewat batas kirim (TERLAMBAT, dihitung LSR; bobot ganda bila poin penalti >= 2), < 2 jam sebelum batal otomatis,
+        Instant belum dicetak. KUNING: batas kirim < 6 jam. Poin dibaca dari snapshot kesehatan terbaru bila --poin tidak diisi.
+  node operasional.js retur  --port <p> --shop <shop_id> [--halaman 3]   ringkasan per jenis/alasan persis/status/kurir/produk, refund
+        (sudah direfund / berpotensi / pembatalan), tenggat + sisa jam, pola dominan (>= 40% & >= 3 kasus) = MERAH akar masalah
   node operasional.js ekspor --port <p> --shop <shop_id> [--jenis ps_reports_order,ps_product_performance]   riwayat ekspor laporan
   node operasional.js gudang --port <p> --shop <shop_id> [--halaman 3]   Multi-Gudang / Dikelola Shopee / alamat pickup-retur + stok per lokasi
         1 gudang tanpa Dikelola Shopee = HIJAU (aturan stok biasa). Juga mencetak sinyal toko baru (is_new_shop, umur produk tertua).
   <subperintah> --file <snapshot.json> = nilai ulang tanpa browser.  Semua: --json.
+  --sekarang <YYYY-MM-DD[THH:mm] WIB | ISO> = acuan waktu (bawaan: sekarang). Dengan --file lama, pakai waktu snapshot agar sisa jam benar.
   Exit: 0 aman · 2 ada MERAH · 1 error · 3-6 lihat cdp.js`;
 
 const JAM = 3600e3;
@@ -27,6 +30,16 @@ const ms = v => { const n = num(v); return n && n > 0 ? (n > 1e12 ? n : n * 1000
 const URUT = ['HIJAU', 'KUNING', 'MERAH'];
 const terburuk = vs => vs.reduce((m, v) => (URUT.indexOf(v) > URUT.indexOf(m) ? v : m), 'HIJAU');
 const jamLagi = (t, sekarang) => (t == null ? null : Math.round((t - sekarang) / JAM * 10) / 10);
+// --sekarang: ISO lengkap, 'YYYY-MM-DD', atau 'YYYY-MM-DD[T ]HH:mm' tanpa zona (= WIB). Kembalikan epoch ms (dipakai juga kesehatan.js/iklan.js).
+function parseSekarang(v, cadangan = Date.now()) {
+  if (v == null || v === true || v === '') return cadangan;
+  let t = String(v).trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) t += 'T00:00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t)) t += '+07:00';
+  const m = Date.parse(t);
+  if (!Number.isFinite(m)) throw new Error(`--sekarang tidak valid: "${v}" (pakai YYYY-MM-DD, YYYY-MM-DDTHH:mm WIB, atau ISO)`);
+  return m;
+}
 
 // Nilai pertama untuk kunci `kunci` di subpohon (DFS, kedalaman terbatas).
 function cari(o, kunci, d = 0) {
@@ -45,7 +58,24 @@ function daftarDengan(o, kunci, d = 0) {
 
 // ---------- tenggat kirim (C17) ----------
 const FIELD = ['order_id', 'ship_by_date', 'auto_cancel_arrange_ship_date', 'acl1_arrange_ship_date', 'auto_cancel_3pl_ack_date', 'acl2_3pl_ack_date',
-  'masked_channel_id', 'fulfillment_channel_id', 'checkout_channel_id', 'channel_id', 'create_time', 'is_auto_consignment'];
+  'masked_channel_id', 'fulfillment_channel_id', 'checkout_channel_id', 'channel_id', 'create_time', 'is_auto_consignment', 'item_id', 'model_id'];
+// Ringkasan per produk (item_id) dari baris yang punya item_id; nama dari peta profil {item_id: nama} bila ada.
+// Baris multi-produk (r.items = [{item_id, model_id, nama}]) dihitung sekali per produk yang dikandungnya.
+function perProduk(rows, namaProduk = {}, isi = () => ({})) {
+  const g = new Map();
+  for (const r of rows) {
+    const items = arr(r.items).length ? r.items : r.item_id != null ? [{ item_id: r.item_id, model_id: r.model_id, nama: r.produk }] : [];
+    const sudah = new Set();
+    for (const it of items) {
+      if (it.item_id == null) continue;
+      const id = String(it.item_id), x = g.get(id) || { item_id: id, nama: namaProduk[id] ?? it.nama ?? null, model_id: [], jumlah: 0, _rows: [] };
+      if (it.model_id != null && !x.model_id.includes(String(it.model_id))) x.model_id.push(String(it.model_id));
+      if (!sudah.has(id)) { x.jumlah++; x._rows.push(r); sudah.add(id); }
+      g.set(id, x);
+    }
+  }
+  return [...g.values()].map(({ _rows, ...x }) => ({ ...x, ...isi(_rows) })).sort((p, q) => q.jumlah - p.jumlah);
+}
 // Field gudang/Dikelola Shopee: nama belum teramati (toko uji 1 gudang) [cek]. TIDAK dicari DFS: kartu memuat alamat pembeli/kurir
 // yang bisa punya location_id sendiri -> hanya di objek kartu, order_ext_info, dan package_ext_info_list (pesanan-keuangan.md).
 const FIELD_GUDANG = ['location_id', 'warehouse_id', 'pickup_address_id', 'is_fbs', 'fulfilled_by_shopee'];
@@ -55,6 +85,22 @@ function simpulDengan(o, kunci, d = 0) {
   for (const v of Object.values(o)) { const r = simpulDengan(v, kunci, d + 1); if (r) return r; }
   return null;
 }
+// Semua produk dalam satu pesanan/kasus: tiap objek yang memuat item_id (atau itemid) -> {item_id, model_id, nama} dari objek yang sama.
+// Data pembeli tidak disentuh (hanya field produk yang diambil). Unik per item_id+model_id.
+function daftarItem(o, d = 0, out = [], lihat = new Set()) {
+  if (!o || typeof o !== 'object' || d > 8) return out;
+  if (!Array.isArray(o)) {
+    const id = o.item_id ?? o.itemid;
+    if (['number', 'string'].includes(typeof id) && String(id) !== '' && String(id) !== '0') {
+      const mid = o.model_id ?? o.modelid, nm = o.item_name ?? o.product_name ?? o.name;
+      const it = { item_id: String(id), model_id: ['number', 'string'].includes(typeof mid) ? String(mid) : null, nama: typeof nm === 'string' ? nm.slice(0, 60) : null };
+      const kk = it.item_id + '/' + it.model_id;
+      if (!lihat.has(kk)) { lihat.add(kk); out.push(it); }
+    }
+  }
+  for (const v of Object.values(o)) daftarItem(v, d + 1, out, lihat);
+  return out;
+}
 // get_order_list_card_list (memuat nama/alamat/HP pembeli) -> hanya field tenggat per pesanan.
 function ekstrakPesanan(resp, tahap = 'proses') {
   return arr(daftarDengan(resp, 'order_id')).map(x => {
@@ -63,6 +109,8 @@ function ekstrakPesanan(resp, tahap = 'proses') {
     FIELD.forEach(f => { const v = cari(x, f); if (v !== undefined && ok(v)) o[f] = v; });
     const c = simpulDengan(x, 'order_id') || x, tempat = [c, c.order_ext_info, ...arr(c.package_ext_info_list)];
     FIELD_GUDANG.forEach(f => { const s = tempat.find(t => t && typeof t === 'object' && t[f] != null && t[f] !== '' && ok(t[f])); if (s) o[f] = s[f]; });
+    const items = daftarItem(x);
+    if (items.length > 1) o.items = items;
     return o;
   }).filter(o => o.order_id);
 }
@@ -71,38 +119,53 @@ const INSTANT = /^(8007|8008|80053|80054|80055)$/; // Instant/Instant Prioritas/
 // 'diproses' = sudah atur kirim, belum diterima kurir (batas = auto_cancel_3pl_ack_date).
 // multiGudang: true hanya bila toko terdeteksi Multi-Gudang (is_using_mwh/whitelist); tanpa itu rincian per gudang dimatikan
 // agar id lain yang salah tangkap tidak memecah alarm toko 1 gudang.
-function nilaiTenggat(pesanan, { sekarang = Date.now(), instantBelumCetak = 0, multiGudang = false } = {}) {
+function nilaiTenggat(pesanan, { sekarang = Date.now(), instantBelumCetak = 0, multiGudang = false, poin = null, namaProduk = {} } = {}) {
   const rows = arr(pesanan).map(p => {
     const kirim = ms(p.ship_by_date), batal = p.tahap === 'diproses' ? ms(p.auto_cancel_3pl_ack_date ?? p.acl2_3pl_ack_date) : ms(p.auto_cancel_arrange_ship_date ?? p.acl1_arrange_ship_date);
     const sisaKirim = jamLagi(kirim, sekarang), sisaBatal = jamLagi(batal, sekarang), ch = String(p.fulfillment_channel_id ?? p.masked_channel_id ?? p.checkout_channel_id ?? p.channel_id ?? '');
-    // Sudah diatur kirim: batas kirim sudah terpenuhi, acuan = batas kurir menerima paket.
+    // Sudah diatur kirim: acuan = batas kurir menerima paket (kecuali batas kirim sudah lewat = tetap TERLAMBAT).
     const acuan = p.tahap === 'diproses' ? sisaBatal : sisaKirim ?? sisaBatal;
     const gudang = p.location_id ?? p.warehouse_id ?? p.pickup_address_id ?? null, dikelola = [true, 1, '1'].includes(p.is_fbs) || [true, 1, '1'].includes(p.fulfilled_by_shopee);
+    // Kategori dihitung dari ship_by_date LEBIH DULU (lewat = TERLAMBAT, sudah dihitung LSR); batal otomatis = info tambahan di aksi.
     // Dikelola Shopee: dikemas gudang Shopee, bukan tanggung jawab tim penjual -> kategori sendiri, tidak dihitung terlambat.
-    const kategori = dikelola ? 'Dikelola Shopee' : acuan == null ? 'tanpa batas' : acuan < 0 ? 'TERLAMBAT' : acuan < 6 ? '<6 jam' : acuan < 24 ? '<24 jam' : '>24 jam';
-    let level = 'HIJAU', aksi = p.tahap === 'diproses' ? 'pastikan paket di-pickup / diantar ke counter' : 'kemas & atur kirim';
-    if (sisaBatal != null && sisaBatal < 2) { level = 'MERAH'; aksi = sisaBatal < 0 ? 'lewat batas batal otomatis: cek status (kemungkinan batal + NFR)' : `${aksi} SEKARANG: batal otomatis dalam ${sisaBatal} jam (NFR)`; }
-    else if (kategori === 'TERLAMBAT' || kategori === '<6 jam') level = 'KUNING';
+    const kategori = dikelola ? 'Dikelola Shopee' : sisaKirim != null && sisaKirim < 0 ? 'TERLAMBAT' : acuan == null ? 'tanpa batas' : acuan < 0 ? 'TERLAMBAT' : acuan < 6 ? '<6 jam' : acuan < 24 ? '<24 jam' : '>24 jam';
+    const dasar = p.tahap === 'diproses' ? 'pastikan paket di-pickup / diantar ke counter' : 'kemas & atur kirim';
+    const infoBatal = sisaBatal == null ? '' : sisaBatal < 0 ? '; lewat batas batal otomatis: cek status (kemungkinan batal + NFR)' : `; batal otomatis dalam ${sisaBatal} jam (NFR)`;
+    const dekatBatal = !dikelola && sisaBatal != null && sisaBatal < 2;
+    let level = 'HIJAU', aksi = dasar;
+    if (kategori === 'TERLAMBAT') { level = 'MERAH'; aksi = `${dasar} SEKARANG: lewat batas kirim${sisaKirim != null && sisaKirim < 0 ? ` ${-sisaKirim} jam` : ''} (LSR)${infoBatal}`; }
+    else if (dekatBatal) { level = 'MERAH'; aksi = sisaBatal < 0 ? 'lewat batas batal otomatis: cek status (kemungkinan batal + NFR)' : `${dasar} SEKARANG: batal otomatis dalam ${sisaBatal} jam (NFR)`; }
+    else if (kategori === '<6 jam') level = 'KUNING';
     if (p.tahap === 'diproses' && sisaBatal != null && sisaBatal < 24 && level === 'HIJAU') level = 'KUNING';
     if (dikelola) { level = 'HIJAU'; aksi = 'dikemas & dikirim gudang Shopee (Dikelola Shopee): pantau saja'; }
-    return { order_id: String(p.order_id), tahap: p.tahap, gudang: gudang == null ? null : String(gudang), dikelola_shopee: dikelola, channel_id: ch || null, instant: INSTANT.test(ch), batas_kirim: k.wib(kirim), batas_batal: k.wib(batal), sisa_jam_kirim: sisaKirim, sisa_jam_batal: sisaBatal, kategori, level, aksi };
-  }).sort((x, y) => URUT.indexOf(y.level) - URUT.indexOf(x.level) || (x.sisa_jam_batal ?? 1e9) - (y.sisa_jam_batal ?? 1e9));
-  const al = [];
+    return { order_id: String(p.order_id), tahap: p.tahap, item_id: p.item_id != null ? String(p.item_id) : null, model_id: p.model_id != null ? String(p.model_id) : null, ...(arr(p.items).length ? { items: p.items } : {}),
+      gudang: gudang == null ? null : String(gudang), dikelola_shopee: dikelola, channel_id: ch || null, instant: INSTANT.test(ch), batas_kirim: k.wib(kirim), batas_batal: k.wib(batal),
+      sisa_jam_kirim: sisaKirim, sisa_jam_batal: sisaBatal, dekat_batal: dekatBatal, kategori, level, aksi };
+  }).sort((x, y) => URUT.indexOf(y.level) - URUT.indexOf(x.level) || (x.sisa_jam_kirim ?? x.sisa_jam_batal ?? 1e9) - (y.sisa_jam_kirim ?? y.sisa_jam_batal ?? 1e9));
+  const al = [], nPoin = num(poin);
   if (instantBelumCetak > 0) al.push({ level: 'MERAH', teks: `${instantBelumCetak} pesanan Instant belum dicetak: cetak & serahkan sekarang (batas ±1 jam / 45 menit).` });
   // Multi-gudang: tiap gudang punya tim/jam pickup sendiri -> sebut gudang yang harus bergerak.
   const gd = multiGudang ? [...new Set(rows.map(r => r.gudang).filter(Boolean))] : [];
   const perGd = f => (gd.length > 1 ? ` (${gd.map(g => [g, rows.filter(r => r.gudang === g && f(r)).length]).filter(([, x]) => x).map(([g, x]) => `gudang ${g}: ${x}`).join(', ')})` : '');
-  const n = lv => rows.filter(r => r.level === lv).length;
-  if (n('MERAH')) al.push({ level: 'MERAH', teks: `${n('MERAH')} pesanan < 2 jam sebelum batal otomatis (masuk NFR)${perGd(r => r.level === 'MERAH')}.` });
-  const telat = rows.filter(r => r.kategori === 'TERLAMBAT').length;
-  if (telat) al.push({ level: 'KUNING', teks: `${telat} pesanan sudah lewat batas kirim (dihitung LSR): kirim hari ini${perGd(r => r.kategori === 'TERLAMBAT')}.` });
+  const telatR = rows.filter(r => r.kategori === 'TERLAMBAT'), telat = telatR.length;
+  if (telat) {
+    // ritme-kerja §2.1: pesanan lewat batas kirim >= 1 = MERAH. Poin >= 2: tiap keterlambatan mendekatkan LSR >= 10% = poin berikut -> bobot ganda.
+    const terlama = Math.max(...telatR.map(r => -(r.sisa_jam_kirim ?? 0)));
+    const berat = nPoin != null && nPoin >= 2;
+    al.push({ level: 'MERAH', bobot: berat ? 2 : 1, teks: `${telat} pesanan sudah lewat batas kirim (dihitung LSR): kirim SEKARANG, terlama lewat ${r1(terlama)} jam${perGd(r => r.kategori === 'TERLAMBAT')}.` +
+      (berat ? ` Poin penalti sudah ${nPoin}: LSR >= 10% = poin berikut (kesehatan-akun.md §3), prioritas di atas aksi lain.` : '') });
+  }
+  const nDekat = rows.filter(r => r.dekat_batal).length;
+  if (nDekat) al.push({ level: 'MERAH', teks: `${nDekat} pesanan < 2 jam sebelum batal otomatis (masuk NFR)${perGd(r => r.dekat_batal)}.` });
   // Level KUNING per pesanan "<6 jam" tanpa alasan = tidak muncul sebagai aksi di next-actions/laporan.
   const mepet = r => r.kategori === '<6 jam' && r.level === 'KUNING', nMepet = rows.filter(mepet).length;
   if (nMepet) al.push({ level: 'KUNING', teks: `${nMepet} pesanan batas kirim < 6 jam: kemas & atur kirim sekarang${perGd(mepet)}.` });
   const per = rows.reduce((m, r) => ({ ...m, [r.kategori]: (m[r.kategori] || 0) + 1 }), {});
   const per_gudang = gd.length > 1 ? Object.fromEntries(gd.map(g => { const R = rows.filter(r => r.gudang === g); return [g, { jumlah: R.length, level: terburuk(R.map(r => r.level)), merah: R.filter(r => r.level === 'MERAH').length, terlambat: R.filter(r => r.kategori === 'TERLAMBAT').length }]; })) : null;
-  return { jumlah: rows.length, per_kategori: per, per_gudang, level: terburuk([...rows.map(r => r.level), ...al.map(x => x.level)]), alasan: al, pesanan: rows };
+  const per_produk = perProduk(rows, namaProduk, R => ({ terlambat: R.filter(r => r.kategori === 'TERLAMBAT').length, merah: R.filter(r => r.level === 'MERAH').length }));
+  return { sekarang: k.wib(sekarang), poin: nPoin, jumlah: rows.length, per_kategori: per, per_gudang, per_produk, level: terburuk([...rows.map(r => r.level), ...al.map(x => x.level)]), alasan: al, pesanan: rows };
 }
+const r1 = x => Math.round(x * 10) / 10;
 
 async function kumpulTenggat(get, { shopId, maks = 40 }) {
   const err = {}, D = { pesanan: [] };
@@ -131,38 +194,76 @@ async function kumpulTenggat(get, { shopId, maks = 40 }) {
 // ---------- retur (C18) ----------
 const JENIS = { 1: 'Pembatalan', 2: 'Pengembalian', 3: 'Pengiriman Gagal' };
 const TENGGAT = ['seller_due_date', 'seller_evidence_deadline', 'return_by_date', 'offer_due_date', 'seller_compensation_appeal_due_date', 'return_ship_due_date'];
-// Kasus mentah -> baris tanpa PII (alasan = label kategori, dipotong 60 karakter).
+// Kasus mentah -> baris tanpa PII (alasan = label kategori persis, dipotong 60 karakter). item_id/model_id/nama produk
+// (bukan data pembeli) disimpan untuk ringkasan per produk; nama field di kasus retur belum teramati [cek] -> dicari DFS.
 function barisRetur(x) {
   const attr = x?.header?.attribute_list?.return_attributes || {};
   const tenggat = TENGGAT.map(t => ms(attr[t] ?? x?.[t])).filter(Boolean).sort((p, q) => p - q);
+  const tanpaPembeli = { ...x, buyer: undefined, buyer_info: undefined, user: undefined };
+  const id = cari(tanpaPembeli, 'item_id') ?? cari(tanpaPembeli, 'itemid'), mid = cari(tanpaPembeli, 'model_id') ?? cari(tanpaPembeli, 'modelid');
+  const nama = cari(tanpaPembeli, 'item_name') ?? cari(tanpaPembeli, 'product_name'), items = daftarItem(tanpaPembeli);
   return { return_id: x.return_id ? String(x.return_id) : null, jenis: JENIS[x.entity_type] || `jenis ${x.entity_type}`, status: x.header?.status_text || null,
     alasan: String(x.request_reason_text || x.return_info?.reason || 'tidak diketahui').slice(0, 60), solusi: x.request_solution_text || null,
-    kurir: x.forward_logistics_info?.shipping_carrier || null, refund: num(x.display_refund_amount), tenggat: tenggat.length ? tenggat : null };
+    kurir: x.forward_logistics_info?.shipping_carrier || null, refund: num(x.display_refund_amount), tenggat: tenggat.length ? tenggat : null,
+    item_id: ['number', 'string'].includes(typeof id) ? String(id) : null, model_id: ['number', 'string'].includes(typeof mid) ? String(mid) : null,
+    produk: typeof nama === 'string' ? nama.slice(0, 60) : null, ...(items.length > 1 ? { items } : {}) };
 }
-// Pola alasan -> saran (pesanan-keuangan.md §4/§6; NFR: edu 6868).
+// Pola alasan -> saran (pesanan-keuangan.md §4/§6; NFR: edu 6868). Urutan penting: aturan spesifik dulu (find = cocok pertama).
+// Kolom ke-4: 'pembeli' = alasan bersumber dari pembeli (tidak dinaikkan ke MERAH "Akar masalah", ambang sendiri tetap berlaku).
+const SALAH_KIRIM = new RegExp([
+  'salah (ukuran|varian|warna|barang|produk|model|size)[^,;]{0,15}dikirim', 'dikirim salah', 'salah kirim', 'tidak sesuai pesanan', 'varian (salah|tertukar)',
+  '(menerima|terima|diterima)[^.;]{0,25}(produk|barang|pesanan|item)[^.;]{0,10}(yang )?salah', '(produk|barang|item) yang salah',
+  'mengirim(kan)?[^.;]{0,30}salah', 'kirim(kan)? (produk|barang|ukuran|varian|warna)[^.;]{0,20}salah', 'salah (ukuran|warna|varian|model)\\s*[,/]',
+].join('|'), 'i');
 const ATURAN_ALASAN = [
   [/stok habis|out of stock/i, 'MERAH', 'kesalahan penjual -> masuk NFR. Sinkronkan stok, arsipkan SKU kosong'],
   [/tidak (mengatur|atur) pengiriman|tepat waktu/i, 'MERAH', 'batal otomatis karena telat atur kirim -> NFR. Pakai `tenggat-kirim` harian'],
+  [SALAH_KIRIM, 'KUNING',
+    'salah ukuran/varian dikirim = kesalahan packing -> NFR. QC packing: cocokkan SKU & varian di label pesanan dengan barang sebelum segel, pisahkan rak per ukuran/varian, foto/video isi paket'],
+  [/ukuran|size/i, 'KUNING', 'ukuran tidak sesuai/size chart: lengkapi Panduan Ukuran dalam cm per varian (fashion: lingkar dada, panjang badan, lebar bahu, panjang lengan), foto produk sedang diukur dengan meteran, tulis toleransi ±1–2 cm dan saran "pilih satu ukuran lebih besar" bila potongan kecil (kategori.md §6, seo-listing.md)'],
+  [/warna/i, 'KUNING', 'warna berbeda dengan foto: foto ulang di cahaya alami tanpa filter, satu foto per varian warna, tulis catatan "warna bisa sedikit berbeda karena layar" (seo-listing.md)'],
   [/salah|kurang|tidak sesuai|berbeda|tidak original|palsu/i, 'KUNING', 'retur karena kesalahan penjual -> NFR. Cek QC, foto & deskripsi'],
-  [/aktivitas tidak wajar/i, 'KUNING', 'indikasi penyalahgunaan voucher/promo: batasi kuota voucher per pembeli pada SKU promo'],
-  [/tidak ada pembayaran|belum bayar|pembayaran/i, 'KUNING', 'banyak pesanan tak dibayar: tinjau COD / jasa kirim dengan COD'],
-  [/pecah|hancur|rusak|bocor|hilang/i, 'KUNING', 'barang rusak/hilang: aktifkan Asuransi Pengiriman, rekam video packing, perkuat kemasan'],
+  [/aktivitas tidak wajar/i, 'KUNING', 'indikasi penyalahgunaan voucher/promo: batasi kuota voucher per pembeli pada SKU promo', 'pembeli'],
+  [/tidak ada pembayaran|belum bayar|pembayaran/i, 'KUNING', 'banyak pesanan tak dibayar: tinjau COD / jasa kirim dengan COD', 'pembeli'],
+  [/cacat|jahitan|sobek|robek|noda|bolong|tidak berfungsi|tidak bisa (dipakai|digunakan|menyala)|mati total|kedaluwarsa|expired/i, 'KUNING',
+    'cacat produk (bukan kerusakan perjalanan): QC produk sebelum dikemas (cek jahitan/fungsi/tanggal kedaluwarsa per unit), tolak stok cacat dari pemasok, catat batch bermasalah'],
+  [/pecah|hancur|rusak|bocor|hilang|penyok/i, 'KUNING', 'barang rusak/hilang di perjalanan: aktifkan Asuransi Pengiriman, rekam video packing, perkuat kemasan (bila rusaknya dari produk, bukan perjalanan: QC sebelum kirim)'],
 ];
-function ringkasRetur(kasus, { sekarang = Date.now(), aksi = null } = {}) {
+// Refund dipecah: pembatalan sebelum kirim (dana kembali, barang tidak keluar -> bukan kerugian retur), sudah direfund (status Selesai /
+// Dana Dikembalikan), tidak jadi (permintaan dibatalkan/ditolak), sisanya berpotensi/diproses. Arti "Selesai" = refund ke pembeli [cek].
+const SUDAH_REFUND = /selesai|dana dikembalikan|refund(ed)? (berhasil|selesai)|dikembalikan ke pembeli/i, TIDAK_JADI = /dibatalkan|ditolak|tidak jadi/i;
+const MENUNGGU = /menunggu tanggapan|perlu ditanggapi|perlu tanggapan|menunggu respons/i;
+const kelasRefund = x => (x.jenis === 'Pembatalan' ? 'pembatalan' : SUDAH_REFUND.test(x.status || '') ? 'sudah_direfund' : TIDAK_JADI.test(x.status || '') ? 'tidak_jadi' : 'berpotensi');
+function ringkasRetur(kasus, { sekarang = Date.now(), aksi = null, namaProduk = {} } = {}) {
   const B = arr(kasus).map(x => ('jenis' in x ? x : barisRetur(x)));
   const hitung = f => Object.entries(B.reduce((m, x) => { const kk = f(x) ?? '–'; m[kk] = (m[kk] || 0) + 1; return m; }, {})).sort((p, q) => q[1] - p[1]);
   const al = [];
   const alasan = hitung(x => x.alasan);
   for (const [teks, n] of alasan) {
-    const a = ATURAN_ALASAN.find(([re]) => re.test(teks));
-    if (!a) continue;
+    const a = ATURAN_ALASAN.find(([re]) => re.test(teks)), pct = B.length ? Math.round(n / B.length * 100) : 0, dominan = n >= 3 && pct >= 40;
+    if (!a) { // alasan tanpa aturan (mis. "Berubah pikiran"): hanya ditandai bila dominan, tanpa saran otomatis
+      if (dominan && teks !== 'tidak diketahui') al.push({ level: 'KUNING', teks: `Pola dominan: "${teks}" ${n}/${B.length} kasus (${pct}%) [cek]: belum ada aturan saran; baca detail kasus (bukti foto/chat) untuk mencari akar masalah.` });
+      continue;
+    }
+    const pembeli = a[3] === 'pembeli';
     const ambang = /tidak wajar/.test(teks) ? 2 : /pembayaran/.test(teks) ? Math.max(3, Math.ceil(B.length * 0.1)) : 1;
-    if (n >= ambang) al.push({ level: a[1], teks: `"${teks}" ${n}×: ${a[2]}.` });
+    // Pola dominan (>= 40% kasus dan >= 3 kasus) dari sisi penjual = akar masalah -> MERAH, satu baris (menggantikan baris KUNING label yang sama).
+    // Alasan bersumber dari pembeli (pembayaran, aktivitas tidak wajar) tidak dinaikkan dan tetap memakai ambangnya sendiri.
+    if (dominan && !pembeli) al.push({ level: 'MERAH', teks: `Akar masalah: "${teks}" ${n}/${B.length} kasus (${pct}%): ${a[2]}.` });
+    else if (n >= ambang) al.push({ level: a[1], teks: `"${teks}" ${n}×${dominan ? ` (${pct}%)` : ''}: ${a[2]}.` });
   }
-  const mendesak = B.filter(x => x.tenggat?.some(t => t > sekarang && t - sekarang < 24 * JAM)).map(x => ({ return_id: x.return_id, jenis: x.jenis, status: x.status, tenggat: k.wib(x.tenggat.find(t => t > sekarang)) }));
-  if (mendesak.length) al.push({ level: 'MERAH', teks: `${mendesak.length} kasus bertenggat < 24 jam: tanggapi di Pengembalian/Pembatalan (tanpa tanggapan biasanya diputus untuk pembeli).` });
-  return { jumlah: B.length, per_jenis: hitung(x => x.jenis), per_alasan: alasan, per_status: hitung(x => x.status), per_kurir: hitung(x => x.kurir), per_solusi: hitung(x => x.solusi),
-    refund_total: B.reduce((s, x) => s + (x.refund || 0), 0), mendesak, aksi, level: terburuk(al.map(x => x.level)), alasan: al };
+  const tenggat_terdekat = B.map(x => ({ x, t: x.tenggat?.find(t => t > sekarang) })).filter(y => y.t).sort((p, q) => p.t - q.t)
+    .map(({ x, t }) => ({ return_id: x.return_id, jenis: x.jenis, status: x.status, alasan: x.alasan, tenggat: k.wib(t), sisa_jam: jamLagi(t, sekarang) }));
+  const mendesak = tenggat_terdekat.filter(m => m.sisa_jam < 24);
+  if (mendesak.length) al.push({ level: 'MERAH', teks: `${mendesak.length} kasus bertenggat < 24 jam (terdekat ${mendesak[0].sisa_jam} jam lagi): tanggapi di Pengembalian/Pembatalan (tanpa tanggapan biasanya diputus untuk pembeli).` });
+  const nTanggap = B.filter(x => MENUNGGU.test(x.status || '')).length, tr = num(aksi?.to_respond);
+  if (tr != null && tr !== nTanggap) al.push({ level: 'KUNING', teks: `[cek] Hitungan "perlu ditanggapi" API (to_respond ${tr}) ≠ ${nTanggap} kasus berstatus menunggu tanggapan di daftar terbaca (daftar terpotong, status beda definisi, atau data berubah): cocokkan jumlahnya di halaman Pengembalian/Pembatalan sebelum menjawab.` });
+  const refund = { sudah_direfund: 0, berpotensi: 0, pembatalan: 0, tidak_jadi: 0 };
+  B.forEach(x => { refund[kelasRefund(x)] += x.refund || 0; });
+  const per_produk = perProduk(B, namaProduk, R => ({ alasan: Object.entries(R.reduce((m, x) => ({ ...m, [x.alasan]: (m[x.alasan] || 0) + 1 }), {})).sort((p, q) => q[1] - p[1]).slice(0, 3),
+    refund: R.filter(x => kelasRefund(x) !== 'pembatalan').reduce((s, x) => s + (x.refund || 0), 0) }));
+  return { sekarang: k.wib(sekarang), jumlah: B.length, per_jenis: hitung(x => x.jenis), per_alasan: alasan, per_status: hitung(x => x.status), per_kurir: hitung(x => x.kurir), per_solusi: hitung(x => x.solusi),
+    refund_total: B.reduce((s, x) => s + (x.refund || 0), 0), refund, per_produk, menunggu_tanggapan: nTanggap, mendesak, tenggat_terdekat, aksi, level: terburuk(al.map(x => x.level)), alasan: al };
 }
 const BODY_RETUR = p => ({ language: 'id', is_reverse_sorting_order: false, page_number: p, page_size: 40, keyword: null, pending_action: null, request_solution: null,
   forward_logistics_statuses: [], reverse_logistics_statuses: [], return_reasons: [], create_time_range: { lower_value: null, upper_value: null }, compensation_amount_option: null,
@@ -287,7 +388,7 @@ function tahapToko({ is_new_shop = null, pesanan_30 = null, umur_hari = null } =
   return { tahap, baru, muda, tekan_alarm: tahap === 'nol' || tahap === 'awal', baseline_30_hari: p != null && p >= 10, rujukan };
 }
 
-module.exports = { cari, daftarDengan, ekstrakPesanan, nilaiTenggat, kumpulTenggat, barisRetur, ringkasRetur, kumpulRetur, ringkasEkspor, kumpulEkspor, JENIS_EKSPOR, BODY_RETUR,
+module.exports = { parseSekarang, perProduk, daftarItem, cari, daftarDengan, ekstrakPesanan, nilaiTenggat, kumpulTenggat, barisRetur, ringkasRetur, kumpulRetur, ringkasEkspor, kumpulEkspor, JENIS_EKSPOR, BODY_RETUR,
   stokPerLokasi, barisStok, nilaiStokGudang, kumpulGudang, tahapToko };
 
 // ================= CLI =================
@@ -301,31 +402,62 @@ const galat = e => (Object.keys(e || {}).length ? ['', 'Catatan baca: ' + Object
 const tabel = (kol, rows) => ['| ' + kol.join(' | ') + ' |', '|' + kol.map(() => '---').join('|') + '|', ...rows.map(r => '| ' + r.map(v => (v == null ? '–' : v)).join(' | ') + ' |')].join('\n');
 const rp = x => 'Rp' + Math.round(x || 0).toLocaleString('id-ID');
 const pasang = L => L.map(([x, n]) => `${x} ${n}`).join(', ') || '–';
+let SNAP = null; // isi file --file (untuk shop_id & waktu ambil)
 async function data(area, fn) {
-  if (ada(a.file)) return baca(a.file).data;
+  if (ada(a.file)) { SNAP = baca(a.file); return SNAP.data; }
   const r = await k.jalankanKolektor({ port: Number(a.port), shop: a.shop, area, fn });
   console.error(`Snapshot: ${r.file} (${r.request} request).`);
   return r.data;
 }
+const tokoId = () => (ada(a.shop) ? String(a.shop) : SNAP?.shop_id != null ? String(SNAP.shop_id) : null);
+// Snapshot terbaru suatu area di shopee-data (SHOPEE_DATA_DIR); null bila tidak ada.
+function terbaruArea(shop, area) {
+  try {
+    const dir = c.dataDir(shop, area), f = fs.readdirSync(dir).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x)).sort().at(-1);
+    return f ? baca(path.join(dir, f)) : null;
+  } catch { return null; }
+}
+function namaProduk(shop) {
+  try { const P = baca(path.join(c.dataDir(shop), 'profil.json')); return Object.fromEntries(arr(P.produk).map(p => [String(p.item_id), String(p.nama || '').replace(/\s*\[[^\]]*\]\s*$/, '').slice(0, 60)])); } catch { return {}; }
+}
+// Acuan waktu: --sekarang, selain itu jam sekarang. Snapshot --file yang lebih tua dari 3 jam diberi peringatan (sisa jam dihitung dari sekarang).
+function acuanWaktu() {
+  const t = parseSekarang(a.sekarang), diambil = SNAP?.diambil ? Date.parse(SNAP.diambil) : null;
+  const basi = !ada(a.sekarang) && diambil && t - diambil > 3 * JAM ? `Snapshot diambil ${SNAP.diambil} (${Math.round((t - diambil) / JAM)} jam lalu): sisa jam dihitung dari sekarang; pakai --sekarang ${SNAP.diambil.slice(0, 16)} untuk menilai pada waktu snapshot.` : null;
+  return { t, basi };
+}
+const jamTeks = x => (x == null ? '–' : `${x > 0 ? '+' : ''}${String(x).replace('.', ',')} j`);
 
 c.main(async () => {
   const cmd = a._[0];
   if (!cmd || a.help) return console.log(BANTUAN);
   if (cmd === 'tenggat-kirim') {
     const D = await data('tenggat-kirim', ({ baca: g, me }) => kumpulTenggat(g, { shopId: me.shop_id, maks: Number(a.maks) || 40 }));
-    const o = nilaiTenggat(D.pesanan, { instantBelumCetak: D.instant?.to_print_count || 0, multiGudang: a['multi-gudang'] === true });
-    return cetak({ ...o, instant: D.instant, belum_diproses: D.belum_diproses, error: D._error }, x => [`# Tenggat kirim: ${x.level} (${x.jumlah} pesanan; ${Object.entries(x.per_kategori).map(([kk, n]) => `${kk} ${n}`).join(', ') || 'kosong'})`,
+    const { t, basi } = acuanWaktu(), shop = tokoId();
+    let poin = ada(a.poin) ? Number(a.poin) : null, asalPoin = ada(a.poin) ? '--poin' : null;
+    if (poin == null && shop) { const S = terbaruArea(shop, 'kesehatan')?.data; const v = num(S?.poin?.total_point) ?? num(S?.overview?.penalty_point); if (v != null) { poin = v; asalPoin = 'snapshot kesehatan terbaru'; } }
+    const o = nilaiTenggat(D.pesanan, { sekarang: t, instantBelumCetak: D.instant?.to_print_count || 0, multiGudang: a['multi-gudang'] === true, poin, namaProduk: shop ? namaProduk(shop) : {} });
+    return cetak({ ...o, asal_poin: asalPoin, peringatan_waktu: basi, instant: D.instant, belum_diproses: D.belum_diproses, error: D._error }, x => [`# Tenggat kirim: ${x.level} (${x.jumlah} pesanan; ${Object.entries(x.per_kategori).map(([kk, n]) => `${kk} ${n}`).join(', ') || 'kosong'})`,
+      `Acuan waktu ${x.sekarang.slice(0, 16).replace('T', ' ')} WIB${x.poin != null ? ` · poin penalti ${x.poin} (${x.asal_poin})` : ''}.`, x.peringatan_waktu ? `PERINGATAN: ${x.peringatan_waktu}` : '',
       x.instant ? `Instant: ${x.instant.count ?? 0} pesanan, belum dicetak ${x.instant.to_print_count ?? 0}.` : '', x.belum_diproses ? `Belum diproses (versi Mode Libur): pesanan ${x.belum_diproses.pesanan ?? '–'}, retur ${x.belum_diproses.retur ?? '–'}.` : '',
-      x.per_gudang ? 'Per gudang: ' + Object.entries(x.per_gudang).map(([g, v]) => `${g} ${v.level} (${v.jumlah} pesanan, MERAH ${v.merah}, terlambat ${v.terlambat})`).join('; ') : '', '',
-      x.pesanan.length ? tabel(['Level', 'order_id', 'Tahap', 'Batas kirim', 'Batal otomatis', 'Kategori', 'Aksi'], x.pesanan.map(p => [p.level, p.order_id, p.tahap, p.batas_kirim?.slice(0, 16).replace('T', ' '), p.batas_batal?.slice(0, 16).replace('T', ' '), p.kategori, p.aksi])) : 'Tidak ada pesanan perlu dikirim.',
+      x.per_gudang ? 'Per gudang: ' + Object.entries(x.per_gudang).map(([g, v]) => `${g} ${v.level} (${v.jumlah} pesanan, MERAH ${v.merah}, terlambat ${v.terlambat})`).join('; ') : '',
+      x.per_produk.length ? 'Per produk: ' + x.per_produk.slice(0, 8).map(p => `${p.nama || p.item_id} ${p.jumlah} (terlambat ${p.terlambat})`).join('; ') : '', '',
+      x.pesanan.length ? tabel(['Level', 'order_id', 'Tahap', 'Batas kirim', 'Sisa kirim', 'Batal otomatis', 'Sisa batal', 'Kategori', 'Aksi'], x.pesanan.map(p => [p.level, p.order_id, p.tahap, p.batas_kirim?.slice(0, 16).replace('T', ' '), jamTeks(p.sisa_jam_kirim), p.batas_batal?.slice(0, 16).replace('T', ' '), jamTeks(p.sisa_jam_batal), p.kategori, p.aksi])) : 'Tidak ada pesanan perlu dikirim.',
       '', ...daftar(x), ...galat(x.error), '', 'Rincian pesanan: https://seller.shopee.co.id/portal/sale/order/<order_id>. Atur kirim/cetak dilakukan user.'].filter(s => s !== '').join('\n'));
   }
   if (cmd === 'retur') {
     const D = await data('retur', ({ baca: g }) => kumpulRetur(g, { halaman: Number(a.halaman) || 3 }));
-    const o = ringkasRetur(D.kasus, { aksi: D.aksi });
-    return cetak({ ...o, error: D._error }, x => [`# Retur/batal/gagal kirim: ${x.level} (${x.jumlah} kasus terbaru, refund ${rp(x.refund_total)})`,
-      `Jenis: ${pasang(x.per_jenis)}`, `Alasan: ${pasang(x.per_alasan.slice(0, 10))}`, `Status: ${pasang(x.per_status.slice(0, 6))}`, `Kurir: ${pasang(x.per_kurir.slice(0, 6))}`,
-      ...x.mendesak.map(m => `- ${m.jenis} ${m.return_id ?? ''} tenggat ${m.tenggat}`), '', ...daftar(x), ...galat(x.error)].join('\n'));
+    const { t, basi } = acuanWaktu(), shop = tokoId();
+    const o = ringkasRetur(D.kasus, { sekarang: t, aksi: D.aksi, namaProduk: shop ? namaProduk(shop) : {} });
+    return cetak({ ...o, peringatan_waktu: basi, error: D._error }, x => [`# Retur/batal/gagal kirim: ${x.level} (${x.jumlah} kasus terbaru)`,
+      `Acuan waktu ${x.sekarang.slice(0, 16).replace('T', ' ')} WIB.`, x.peringatan_waktu ? `PERINGATAN: ${x.peringatan_waktu}` : '',
+      `Refund: sudah direfund ${rp(x.refund.sudah_direfund)} · berpotensi/diproses ${rp(x.refund.berpotensi)} · pembatalan sebelum kirim ${rp(x.refund.pembatalan)} (bukan kerugian retur)${x.refund.tidak_jadi ? ` · tidak jadi ${rp(x.refund.tidak_jadi)}` : ''}. Total nilai kasus ${rp(x.refund_total)}.`,
+      `Jenis: ${pasang(x.per_jenis)}`, `Status: ${pasang(x.per_status.slice(0, 6))}`, `Kurir: ${pasang(x.per_kurir.slice(0, 6))}`,
+      x.aksi ? `Perlu ditanggapi (API): ${x.aksi.to_respond ?? '–'} · di daftar: ${x.menunggu_tanggapan}` : '', '',
+      '## Per alasan (label persis)', ...x.per_alasan.slice(0, 12).map(([al, n]) => `- ${al}: ${n} (${Math.round(n / x.jumlah * 100)}%)`),
+      ...(x.per_produk.length ? ['', '## Per produk', ...x.per_produk.slice(0, 10).map(p => `- ${p.nama || 'item ' + p.item_id} (item_id ${p.item_id}${p.model_id.length ? `, model ${p.model_id.join('/')}` : ''}): ${p.jumlah} kasus; ${p.alasan.map(([al, n]) => `${al} ${n}`).join(', ')}; refund retur ${rp(p.refund)}`)] : []),
+      ...(x.tenggat_terdekat.length ? ['', '## Tenggat (sisa jam)', ...x.tenggat_terdekat.slice(0, 10).map(m => `- ${m.jenis} ${m.return_id ?? ''} (${m.status ?? '–'}): ${m.tenggat.slice(0, 16).replace('T', ' ')} WIB, ${jamTeks(m.sisa_jam)}`)] : []),
+      '', ...daftar(x), ...galat(x.error)].filter(s => s !== '').join('\n'));
   }
   if (cmd === 'ekspor') {
     const jenis = ada(a.jenis) ? String(a.jenis).split(',').map(s => s.trim()).filter(s => /^[a-z0-9_]+$/.test(s)) : JENIS_EKSPOR;

@@ -77,4 +77,40 @@ async function jalankanKolektor({ port, shop, area, fn, maks = 40, jedaMs = JEDA
   } finally { await tab.close(); }
 }
 
-module.exports = { SCHEMA_VERSION, NA, angka, rp100k, x100k, pct1k, pct100k, x100, pecahan, metrik, wib, tanggalWIB, PII, AMAN, saringPII, simpan, jeda, jalankanKolektor };
+// ---------- Bentuk snapshot bersama (dipakai kampanye.js, analisa-toko.js, promo-cek.js) ----------
+
+// Nominasi Pintar (hasil kampanye.js nominasiBaris) -> bagian snapshot: toggle program, sign_contract_type, baris per model
+// dengan p0_floor_price / p0_hard_check_price dalam Rp (API ×100.000). Toggle per baris vs toggle program, perilaku saat
+// diaktifkan ulang, dan sesi yang sudah disetujui: [cek] (belum ada rekaman). Baca-saja; mengubah = aksi user di UI.
+function ringkasNominasiPintar(B, { tanggal = null } = {}) {
+  const m = B?.meta || {};
+  return { tanggal, toggle: m.toggle ?? null, sign_contract_type: m.sign_contract_type ?? m.kontrak ?? null, total: m.total ?? null,
+    baris: (B?.rows || []).map(r => ({ key: r.key, item_id: r.item_id ?? null, model_id: r.model_id ?? null, nama: r.nama ?? null, harga_kini: r.harga_kini ?? null,
+      p0_floor_price: r.p0_floor_price ?? r.floor ?? null, p0_hard_check_price: r.p0_hard_check_price ?? r.hard_check ?? null, aktif: r.aktif ?? null })) };
+}
+
+// Promo penjual yang sedang aktif -> snapshot promo.aktif[] = { jenis, id, nama, mulai/selesai (epoch dtk), item_ids, model_ids, nilai, persen, maks, min_belanja }.
+// sumber = { voucher, paket, kombo, ikuti, flash_sale, diskon } (array mentah dari endpoint daftar promo, lihat analisa-toko.js).
+// item_ids/model_ids null = berlaku untuk semua produk (voucher toko) ATAU daftar produk tidak ada di respons daftar [cek: endpoint detail].
+// Uang voucher (value/max_value/min_price) Rp apa adanya (research/eksplorasi/alat-promo.md §2.3a) [cek satuan bila angka > 1e7].
+function promoAktif(sumber = {}, sekarang = Date.now() / 1000) {
+  const arr = x => (Array.isArray(x) ? x : []), num = v => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+  const aktif = x => (!x.start_time || x.start_time <= sekarang) && (!x.end_time || sekarang <= x.end_time);
+  const ids = (x, k) => { const l = x[`${k}_id_list`] ?? x[`${k}_ids`] ?? x.rule?.[`${k}_id_list`] ?? (Array.isArray(x.items) ? x.items.map(i => i[`${k}_id`]).filter(v => v != null) : null); return Array.isArray(l) && l.length ? l.map(String) : null; };
+  const out = [];
+  const tambah = (jenis, list, nama, extra = () => ({})) => { for (const x of arr(list).filter(aktif)) out.push({ jenis, id: x.voucher_id ?? x.promotion_id ?? x.bundle_deal_id ?? x.add_on_deal_id ?? x.flash_sale_id ?? x.discount_id ?? x.id ?? null,
+    nama: nama(x) ?? null, mulai: x.start_time ?? null, selesai: x.end_time ?? null, item_ids: ids(x, 'item'), model_ids: ids(x, 'model'), ...extra(x) }); };
+  tambah('voucher', sumber.voucher, x => x.name, x => ({ tipe_usecase: x.rule?.usecase ?? null, nilai: num(x.value) || null, persen: num(x.discount) || null, maks: num(x.max_value) || null, min_belanja: num(x.min_price) ?? 0,
+    kuota: num(x.usage_limit ?? x.usage_quantity), terpakai: num(x.current_usage), koin: x.rule?.reward_type != null && Number(x.rule.reward_type) !== 0 ? true : null }));
+  tambah('voucher_ikuti_toko', sumber.ikuti, x => x.name);
+  tambah('paket', sumber.paket, x => x.extinfo?.name ?? x.name);
+  tambah('kombo', sumber.kombo, x => x.add_on_deal_name ?? x.name);
+  tambah('flash_sale_toko', sumber.flash_sale, () => null);
+  tambah('diskon', sumber.diskon, x => x.name ?? x.title);
+  return out;
+}
+
+// Sesi Flash Sale Shopee undangan ('fs_shopee_undangan'): field API belum diketahui (0 kampanye CAMPAIGN_SCENE_FLASH_SALE
+// di rekaman eksplorasi 10-12-2026) -> belum dinormalisasi; jangan menebak nama field [cek saat ada undangan].
+
+module.exports = { ringkasNominasiPintar, promoAktif, SCHEMA_VERSION, NA, angka, rp100k, x100k, pct1k, pct100k, x100, pecahan, metrik, wib, tanggalWIB, PII, AMAN, saringPII, simpan, jeda, jalankanKolektor };

@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // TUGAS PERTAMA skill: analisa toko + semua produk (read-only). Wajib dijalankan sebelum saran apa pun.
 //   node analisa-toko.js --port 9222 [--shop <shop_id>] [--detail]
-//   node analisa-toko.js --dari-snapshot <file.json> [--profil <profil.json>]   (offline, tanpa browser, tidak menulis file)
+//   node analisa-toko.js --dari-snapshot <file.json> [--profil <profil.json>] [--tulis] [--sekarang <ISO>]
+//     offline, tanpa browser. Tanpa --tulis: laporan ke stdout saja (tidak menulis file).
+//     --tulis: juga simpan <SHOPEE_DATA_DIR|./shopee-data>/<shop_id>/laporan/analisa-<tgl>.md (tgl = hari ini WIB / --sekarang);
+//              ditolak (exit 1) bila umur snapshot > 7 hari atau tidak diketahui (Aturan 0).
+//     --sekarang <ISO>: waktu acuan untuk umur snapshot, promo/kampanye aktif, dan tanggal laporan (uji/replay).
 // Menulis ke <cwd>/shopee-data/<shop_id>/ (mode browser):
 //   snapshots/<YYYY-MM-DD>.json   data mentah ringkas (schema_version, data pembeli diredaksi)
 //   profil.json                   draf profil toko + produk (`tipe_toko`/`program.mall` dari API; `target`, `qty`, `hpp` diisi user, tidak ditimpa)
@@ -34,14 +38,26 @@ function lapor({ temuan, laporan_md }, simpan) {
 }
 
 function offline() {
-  if (a['dari-snapshot'] === true) throw new Error('Pakai: --dari-snapshot <file.json> [--profil <profil.json>]');
+  if (a['dari-snapshot'] === true) throw new Error('Pakai: --dari-snapshot <file.json> [--profil <profil.json>] [--tulis] [--sekarang <ISO>]');
+  const sekarang = a.sekarang ? Date.parse(a.sekarang) : Date.now();
+  if (a.sekarang && !Number.isFinite(sekarang)) throw new Error('--sekarang bukan tanggal ISO yang sah: ' + a.sekarang);
   const file = path.resolve(a['dari-snapshot']);
   const S = A.migrasi(JSON.parse(fs.readFileSync(file, 'utf8')));
   const profPath = a.profil ? path.resolve(a.profil) : path.join(path.dirname(file), '..', 'profil.json');
   const lama = fs.existsSync(profPath) ? JSON.parse(fs.readFileSync(profPath, 'utf8')) : {};
   if (a.profil && !fs.existsSync(profPath)) throw new Error('Profil tidak ditemukan: ' + profPath);
   const prof = A.buatProfil(S, lama);
-  lapor(A.nilai(S, prof, { sebelumnya: snapshotSebelumnya(path.dirname(file), path.basename(file)), profPath }));
+  let simpan = null;
+  if (a.tulis) {
+    if (!S.toko?.shop_id) throw new Error('--tulis: snapshot tanpa toko.shop_id');
+    const umurHari = (sekarang - Date.parse(S.diambil)) / 864e5;
+    if (!(umurHari >= 0)) throw new Error('--tulis ditolak: umur snapshot tidak diketahui / di masa depan. Ambil ulang data toko.');
+    if (umurHari > 7) throw new Error(`--tulis ditolak: snapshot ${S.tanggal} berumur ${Math.floor(umurHari)} hari (> 7, Aturan 0). Ambil ulang data toko.`);
+    const tgl = new Date(sekarang + 7 * 3600e3).toISOString().slice(0, 10); // WIB
+    simpan = path.join(c.dataDir(S.toko.shop_id, 'laporan'), `analisa-${tgl}.md`);
+    console.error(`Tersimpan: ${simpan} (sumber: snapshot ${S.tanggal})`);
+  }
+  lapor(A.nilai(S, prof, { sebelumnya: snapshotSebelumnya(path.dirname(file), path.basename(file)), profPath, sekarang }), simpan);
 }
 
 async function safe(label, fn) {

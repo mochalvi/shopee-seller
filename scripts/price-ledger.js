@@ -107,7 +107,7 @@ c.main(async () => {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify({ schema_version: 1, diperbarui: tglWib(), sumber: `${files.length} snapshot${a.pesanan ? ' + pesanan' : ''}`, model }, null, 1) + '\n');
     const hari = new Set(obs.map(o => o.tanggal)).size;
-    console.log(`Ledger: ${f} · ${Object.keys(model).length} model · ${hari} hari ber-snapshot.${hari < 30 ? ` Patokan 30 hari belum lengkap (${hari}/30 hari): guard kampanye akan memberi TANYA.` : ''}`);
+    console.log(`Ledger: ${f} · ${Object.keys(model).length} model · ${hari} hari ber-snapshot.${hari < 30 ? ` Patokan 30 hari belum lengkap (${hari}/30 hari): guard kampanye memakai batas atas sementara harga − 1 (rugi = TOLAK, selain itu TANYA) [cek].` : ''}`);
     return;
   }
   const L = muat(a.shop);
@@ -121,8 +121,15 @@ c.main(async () => {
     return;
   }
   if (cmd === 'dampak') {
+    const kurang = ['model', 'harga', 'mulai', 'pada'].filter(k => !a[k] || a[k] === true);
+    if (kurang.length) {
+      const contoh = Object.keys(L).slice(0, 3).join(', ');
+      throw new Error(`dampak butuh --${kurang.join(', --')}.\n  Pakai: node price-ledger.js dampak --shop ${a.shop} --model <item:model> --harga <Rp promo> --mulai <tgl> [--akhir <tgl>] --pada <tgl kampanye>` +
+        (contoh ? `\n  Model di ledger (contoh): ${contoh} · daftar lengkap: node price-ledger.js lihat --shop ${a.shop}` : ''));
+    }
     const r = L[a.model];
-    if (!r) throw new Error(`Model ${a.model} tidak ada di ledger (format item:model).`);
+    if (!r) throw new Error(`Model ${a.model} tidak ada di ledger (format item:model; lihat: node price-ledger.js lihat --shop ${a.shop}).`);
+    if (!(Number(a.harga) > 0)) throw new Error(`--harga harus angka Rp > 0, dapat "${a.harga}"`);
     const o = dampak(r, { harga: Number(a.harga), mulai: tgl(a.mulai), akhir: tgl(a.akhir || a.mulai), pada: tgl(a.pada) });
     if (a.json) return console.log(JSON.stringify(o, null, 2));
     console.log(o.alarm || `Aman: promo Rp${a.harga} tidak menurunkan patokan pada ${a.pada}.`);

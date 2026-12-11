@@ -11,12 +11,16 @@ const k = require('./lib-kolektor');
 const BANTUAN = `Kesehatan akun, Star, chat, penilaian (baca-saja).
 
   node kesehatan.js snapshot --port <p> --shop <shop_id>    kolektor -> shopee-data/<shop>/kesehatan/<tgl>.json + ringkasan
-  node kesehatan.js star     --shop <shop_id> [--file <snapshot>]   star-guard dari snapshot terbaru (tanpa browser)
+  node kesehatan.js star     --shop <shop_id> [--file <snapshot>] [--profil <profil.json>]   star-guard dari snapshot terbaru (tanpa browser)
+        Status efektif dari API (progres Star+ ps_plus_current_week_cnt/ps_plus_duration); profil hanya dipakai bila API tanpa progres.
+        Tren vs snapshot >= 7 hari lalu (penilaian turun >= 0,1 / chat turun >= 5 pp = KUNING + proyeksi [perkiraan]).
   node kesehatan.js chat     --port <p> --shop <shop_id> [--antrean]  kolektor chat (tanpa isi chat) -> .../chat/<tgl>.json
         --antrean: buka halaman Manajemen Chat (tab baru, tanpa klik) untuk menangkap hitungan due soon / over due
   node kesehatan.js rating   --port <p> --shop <shop_id>    kolektor penilaian (hanya product_id/bintang/tanggal) -> .../rating/<tgl>.json
-  node kesehatan.js pulih --dibalas <n> --total <n> [--target 70,60,55]   chat berturut yang harus dibalas (offline)
-  <star|chat|rating> --file <snapshot.json> = nilai ulang tanpa browser. rating: --kesehatan <snapshot> untuk target B (default: snapshot kesehatan terbaru --shop).  Semua: --json.
+  node kesehatan.js pulih --dibalas <n> --total <n> [--target 70,60,55] [--shop <id>]   chat berturut yang harus dibalas (offline)
+        --shop: target Chat Dibalas Star (B) dan Star+ (C) dari snapshot kesehatan terbaru ikut dihitung.
+  <star|chat|rating> --file <snapshot.json> = nilai ulang tanpa browser. rating: --kesehatan <snapshot> untuk target B (default: snapshot kesehatan
+        terbaru --shop; tanpa keduanya = 4,3 [cek]).  --sekarang <YYYY-MM-DD[THH:mm] WIB> = acuan waktu.  Semua: --json.
   Exit: 0 HIJAU · 2 ada MERAH · 1 error · 3-6 lihat cdp.js`;
 
 const JAM = 3600e3, HARI = 24 * JAM, WIB = 7 * JAM;
@@ -68,8 +72,8 @@ const marginDari = (nilai, op, target) => (nilai == null || target == null ? nul
 // "≥ 55.00%" | "≤ 2" | "≥ Rp 19000000" -> { op, nilai }
 function parseTarget(t) {
   const s = String(t ?? '').replace(/\s+/g, '');
-  const op = /^(≥|>=)/.test(s) ? 'gte' : /^(≤|<=)/.test(s) ? 'lte' : /^</.test(s) ? 'lt' : /^>/.test(s) ? 'gt' : 'gte';
-  const m = s.replace(/Rp/i, '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+  const op = /^(≥|>=|＞=)/.test(s) ? 'gte' : /^(≤|<=|≦|＜=)/.test(s) ? 'lte' : /^(<|＜|&lt;)/.test(s) ? 'lt' : /^(>|＞|&gt;)/.test(s) ? 'gt' : 'gte';
+  const m = s.replace(/Rp/i, '').replace(/&[lg]t;/g, '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
   return { op, nilai: m ? Number(m[0]) : null };
 }
 // Nilai metrik Star (landing_page / ps_plus) dalam satuan tampilan: % untuk data_type 3, Rp/angka lain apa adanya.
@@ -169,68 +173,158 @@ function namaPelanggaran(V, id) {
   return v ? arr(v.translation_list).find(t => t.language === 'ID')?.text || `pelanggaran ${id}` : `pelanggaran ${id}`;
 }
 // Aturan poin (L5): >=3 bekukan saran kampanye, >=6 Gratis Ongkir mati, >=12 larang rencana upload/edit.
-function aturanPoin(poin, tambah) {
+function aturanPoin(poin, tambah, { ringan = true } = {}) {
+  // ritme-kerja §2.1: poin 0 HIJAU, 1 KUNING, >= 2 MERAH (>= 3 = bekukan kampanye, baris sendiri di bawah). ringan=false: lewati baris poin 1/2.
+  if (!ringan) { /* baris poin 1/2 dari ringkasKesehatan */ }
+  else if (poin >= 2 && poin < 3) tambah('MERAH', `Poin ${poin} >= 2: mode hati-hati (ritme-kerja §2.1): 1 poin lagi = dilarang ikut promosi/kampanye; tolak rencana yang berisiko batal/telat kirim.`);
+  else if (poin >= 1 && poin < 2) tambah('KUNING', `Poin ${poin}: jaga LSR/NFR minggu ini (poin >= 2 = MERAH, >= 3 = dilarang ikut kampanye).`);
   if (poin >= 12) tambah('MERAH', `Poin ${poin} >= 12: upload/ubah produk diblokir. Jangan rencanakan upload/edit produk.`);
   if (poin >= 6) tambah('MERAH', `Poin ${poin} >= 6: Gratis Ongkir dinonaktifkan (sanksi 108). Hitung ulang harga tanpa program ongkir.`);
   if (poin >= 3) tambah('MERAH', `Poin ${poin} >= 3: dilarang ikut promosi/kampanye Shopee. Bekukan semua saran kampanye.`);
 }
 
 // ---------- star-guard (L5) ----------
+const BULAT = ['penalty_points', 'unique_buyers', 'net_orders']; // metrik bilangan bulat: '< 2' dengan nilai 1 = margin 0 (tambah 1 = gagal)
 function barisStar(m, jenis) {
-  const t = parseTarget(m.target_value), nilai = nilaiStar(m), margin = marginDari(nilai, t.op, t.nilai);
+  const t = parseTarget(m.target_value), nilai = nilaiStar(m);
+  let margin = marginDari(nilai, t.op, t.nilai);
+  if (margin != null && /^(lt|gt)$/.test(t.op) && BULAT.includes(m.metric_key)) margin = r2(margin - 1);
   const st = Number(m.status);
   const status = jenis === 'B' ? ({ 1: 'Gagal', 2: 'Baik', 3: 'Hati-hati' }[st] || null) : ({ 4: 'Terpenuhi', 5: 'Belum Terpenuhi', 6: 'Perlu Ditingkatkan' }[st] || null);
   return { kunci: m.metric_key, nama: LABEL_STAR[m.metric_key] || m.metric_name || m.metric_key, nilai, target: t.nilai, op: t.op, target_teks: m.target_value, margin, status_api: st || null, status };
 }
 function levelStar(b, poinBatas) {
-  const gagal = b.status_api === 1 || b.status_api === 5 || (b.margin != null && b.margin < 0);
+  const gagal = b.status_api === 1 || b.status_api === 5 || (b.margin != null && b.margin < 0) || lolos(b.nilai, b.op, b.target) === false;
   if (gagal) return 'MERAH';
   if (b.status_api === 3 || b.status_api === 6) return 'KUNING';
-  if (b.kunci === 'penalty_points' && b.nilai != null && b.nilai >= poinBatas) return 'KUNING';
+  if (b.kunci === 'penalty_points' && b.margin === 0) return 'KUNING'; // tambah 1 poin = gagal
+  if (b.kunci === 'penalty_points' && b.nilai != null && b.nilai >= poinBatas && b.op === 'lte') return 'KUNING';
   if (b.kunci === 'crr' && b.margin != null && b.margin < 5) return 'KUNING';
   return 'HIJAU';
 }
-function starGuard(D = {}, { sekarang = Date.now() } = {}) {
+// Status efektif: kode API (ps_status_type 2 = Star) + progres Star+ (ps_plus_current_week_cnt < ps_plus_duration = Star menuju Star+).
+// Profil (isian user) hanya dipakai bila API tidak memuat progres; bila bertentangan dengan API -> peringatan, API yang dipakai.
+// Kode non-Star yang dianggap pasti: 0/1 [cek] (kesehatan-akun.md §1.3a). Kode lain (mis. kode Star+ yang belum terverifikasi) atau
+// profil Star/Star+ yang bertentangan dengan kode bukan 2 = RAGU: pertahanan B tetap dinilai (kegagalan B tidak dibuang) + [cek].
+// Profil Star+ vs progres API < durasi = RAGU juga: konsekuensi gagal C ditulis dua-duanya [cek] (penghitung bisa direset setelah naik ke Star+).
+const KODE_NON_STAR = [0, 1];
+const AKIBAT_C = { star: 'progres kembali ke 0, Star tetap', plus: 'Star+ dan Star dicabut (edu 7008) [cek]' };
+function statusStar(S = {}, profil = null) {
+  const kodeAda = S.ps_status_type != null || S.ps_type != null, kode = Number(S.ps_status_type ?? S.ps_type);
+  const pf = profil?.tipe_toko ?? null, pfStar = pf === 'Star' || pf === 'Star+', cw = num(S.ps_plus_current_week_cnt), dur = num(S.ps_plus_duration) ?? 24, peringatan = [];
+  const kodeStar = kodeAda && kode === 2, kodeTakDikenal = kodeAda && !kodeStar && !KODE_NON_STAR.includes(kode);
+  const ragu = kodeAda && !kodeStar && (pfStar || kodeTakDikenal);
+  const isStar = kodeAda ? kodeStar || ragu : pfStar;
+  let status, starPlus = false, sumber = kodeAda ? 'api' : pf ? 'profil (API Star tidak terbaca) [cek]' : 'tidak diketahui', akibat = AKIBAT_C.star;
+  if (!isStar) status = kodeAda ? `Non-Star (ps_status_type ${kode})` : 'Non-Star / tidak diketahui';
+  else if (cw != null && cw < dur) {
+    status = 'Star (menuju Star+)';
+    if (pf === 'Star+') { status = 'Star (menuju Star+) / Star+ menurut profil [cek]'; akibat = `bila API benar (Star menuju Star+): ${AKIBAT_C.star}; bila profil benar (Star+, penghitung progres direset setelah naik): ${AKIBAT_C.plus}`; }
+  } else if (cw != null && cw >= dur) { status = 'Star+'; starPlus = true; akibat = AKIBAT_C.plus; }
+  else if (pf === 'Star+') { status = 'Star+'; starPlus = true; akibat = AKIBAT_C.plus; sumber = 'profil (API tanpa progres Star+) [cek]'; }
+  else status = 'Star';
+  if (ragu) { status += ` [cek: API ps_status_type ${kode}]`; sumber = `api ps_status_type ${kode} ${kodeTakDikenal ? 'tidak dikenal' : 'bukan Star'}${pfStar ? `, profil ${pf}` : ''} [cek]`; }
+  if (pf === 'Star+' && isStar && cw != null && cw < dur) peringatan.push(`Profil menyebut Star+, tetapi API menunjukkan progres Star+ ${cw}/${dur} minggu [cek di halaman Program Star]. Bila API benar (Star menuju Star+): gagal kriteria C = ${AKIBAT_C.star}. Bila profil benar (Star+; penghitung mungkin direset setelah naik): gagal C = ${AKIBAT_C.plus}. Perbarui tipe_toko di profil.json setelah dicek.`);
+  if (ragu) peringatan.push(`API ps_status_type ${kode} (${kodeTakDikenal ? 'kode tidak dikenal' : 'bukan kode Star 2'})${pfStar ? `, profil menyebut ${pf}` : ''}: pertahanan Star (kriteria B) tetap dinilai agar kegagalan tidak terlewat [cek status di halaman Program Star].`);
+  else if (pfStar && kodeAda && !isStar) peringatan.push(`Profil menyebut ${pf}, tetapi API ps_status_type ${kode} (bukan Star): dinilai Non-Star [cek di halaman Program Star].`);
+  if (pf === 'Non-Star' && kodeAda && kodeStar) peringatan.push('Profil menyebut Non-Star, tetapi API ps_status_type 2 (Star): dinilai Star; perbarui profil.json.');
+  return { star: isStar, star_plus: starPlus, ragu, status, sumber, akibat_gagal_c: isStar ? akibat : null, progres_star_plus: cw != null ? { minggu: cw, durasi: dur } : null, peringatan };
+}
+// poinLengkap: true = cetak juga baris poin 1/2 (CLI `star` berdiri sendiri). Bawaan false: baris poin 1/2 sudah dari ringkasKesehatan,
+// sehingga next-actions/laporan yang menggabungkan keduanya tidak mendapat baris ganda.
+function starGuard(D = {}, { sekarang = Date.now(), profil = null, poinLengkap = false } = {}) {
   const S = D.star || {}, al = [], tambah = (level, teks) => al.push({ level, teks });
-  const isStar = Number(S.ps_status_type ?? S.ps_type) === 2;
+  const st = statusStar(S, profil), isStar = st.star;
+  st.peringatan.forEach(t => tambah('KUNING', t));
   const B = arr(S.metrics).map(m => barisStar(m, 'B'));
   const poinB = B.find(x => x.kunci === 'penalty_points')?.target ?? 2;
   B.forEach(b => { b.level = levelStar(b, poinB); });
   // Transaksi ATAU pendapatan: satu lolos -> pasangan yang gagal bukan MERAH.
   const pas = B.filter(b => SALAH_SATU.includes(b.kunci));
   if (pas.some(b => b.level !== 'MERAH')) pas.filter(b => b.level === 'MERAH').forEach(b => { b.level = 'HIJAU'; b.catatan = 'cukup salah satu (transaksi atau pendapatan)'; });
-  const C = arr(cariDaftar(D.star_plus, 'metric_key')).map(m => barisStar(m, 'C'));
-  C.forEach(b => { b.level = levelStar(b, poinB); if (b.level === 'MERAH') b.level = 'KUNING'; }); // C = progres Star+, bukan pencabutan Star
+  const C = isStar ? arr(cariDaftar(D.star_plus, 'metric_key')).map(m => barisStar(m, 'C')) : [];
+  C.forEach(b => { b.level = levelStar(b, poinB); b.belum = b.level === 'MERAH' || b.status_api === 5 || b.status_api === 6; if (b.level === 'MERAH') b.level = 'KUNING'; }); // C = progres Star+, bukan pencabutan Star
   const pasC = C.filter(b => SALAH_SATU.includes(b.kunci));
-  if (pasC.some(b => b.level === 'HIJAU')) pasC.forEach(b => { if (b.level !== 'HIJAU') { b.level = 'HIJAU'; b.catatan = 'cukup salah satu'; } });
-  const gagalB = B.filter(b => b.level === 'MERAH');
-  gagalB.forEach(b => tambah('MERAH', `${b.nama} ${b.nilai ?? '–'} gagal target ${b.target_teks} (margin ${b.margin}).`));
-  B.filter(b => b.level === 'KUNING').forEach(b => tambah('KUNING', `${b.nama} ${b.nilai ?? '–'} tipis terhadap ${b.target_teks} (margin ${b.margin})${b.kunci === 'penalty_points' && b.margin === 0 ? ': 1 poin lagi = Star dicabut' : ''}.`));
-  const bnd = jadwalBanding(sekarang, D.banding_tip);
-  if (gagalB.length && gagalB.every(b => b.kunci === 'crr')) {
-    tambah('MERAH', !bnd.lewat_minggu_ini ? `Hanya Chat Dibalas yang gagal: sarankan USER mengajukan banding Star sebelum ${bnd.batas.slice(0, 16).replace('T', ' ')} WIB (Pengelolaan Banding > Banding Penjual Star, lampirkan bukti).`
-      : 'Hanya Chat Dibalas yang gagal, tetapi batas banding minggu ini (Jumat 14.00 WIB) sudah lewat: Star kemungkinan dicabut pada evaluasi Senin. Fokus naikkan Chat Dibalas untuk evaluasi berikutnya.');
+  if (pasC.some(b => b.level === 'HIJAU')) pasC.forEach(b => { if (b.level !== 'HIJAU') { b.level = 'HIJAU'; b.belum = false; b.catatan = 'cukup salah satu'; } });
+  let bnd = null, progres = null;
+  if (isStar) {
+    const gagalB = B.filter(b => b.level === 'MERAH');
+    gagalB.forEach(b => tambah('MERAH', `${b.nama} ${b.nilai ?? '–'} gagal target ${b.target_teks} (margin ${b.margin}).`));
+    B.filter(b => b.level === 'KUNING').forEach(b => tambah('KUNING', `${b.nama} ${b.nilai ?? '–'} tipis terhadap ${b.target_teks} (margin ${b.margin})${b.kunci === 'penalty_points' && b.margin === 0 ? ': 1 poin lagi = Star dicabut' : ''}.`));
+    bnd = jadwalBanding(sekarang, D.banding_tip);
+    if (gagalB.length && gagalB.every(b => b.kunci === 'crr')) {
+      tambah('MERAH', !bnd.lewat_minggu_ini ? `Hanya Chat Dibalas yang gagal: sarankan USER mengajukan banding Star sebelum ${bnd.batas.slice(0, 16).replace('T', ' ')} WIB (Pengelolaan Banding > Banding Penjual Star, lampirkan bukti).`
+        : 'Hanya Chat Dibalas yang gagal, tetapi batas banding minggu ini (Jumat 14.00 WIB) sudah lewat: Star kemungkinan dicabut pada evaluasi Senin. Fokus naikkan Chat Dibalas untuk evaluasi berikutnya.');
+    }
+  } else {
+    // Non-Star: tidak ada pertahanan/banding; kriteria B (bila API mengirim) = ringkasan progres menuju Star, tanpa alarm pencabutan.
+    const lolosB = B.filter(b => b.level !== 'MERAH');
+    progres = { terpenuhi: lolosB.length, total: B.length, kurang: B.filter(b => b.level === 'MERAH').map(b => `${b.nama} ${b.nilai ?? '–'} (target ${b.target_teks})`) };
+    tambah('HIJAU', B.length ? `Non-Star: ${progres.terpenuhi}/${progres.total} kriteria Star minggu ini terpenuhi${progres.kurang.length ? `; kurang: ${progres.kurang.join(', ')}` : ''} (syarat diundang Star: kesehatan-akun.md §1.1 D).`
+      : 'Non-Star: data kriteria Star tidak tersedia di snapshot; progres menuju Star dibaca dari analisa-toko.js (volume 30 hari, chat, penilaian, poin).');
   }
   const poin = num(D.poin?.total_point) ?? B.find(b => b.kunci === 'penalty_points')?.nilai ?? 0;
-  aturanPoin(poin, tambah);
-  if (S.is_pause) tambah('HIJAU', 'Periode jeda Star: tidak ada evaluasi/pemberhentian minggu ini.');
+  aturanPoin(poin, tambah, { ringan: poinLengkap });
+  if (isStar && S.is_pause) tambah('HIJAU', 'Periode jeda Star: tidak ada evaluasi/pemberhentian minggu ini.');
   if (S.is_in_blacklist) tambah('MERAH', `Toko masuk daftar hitam Star (alasan ${S.blacklist_reason}).`);
   const listing = arr(D.star_listing?.listing_metrics_list).reduce((n, x) => n + (Number(x.to_do_cnt) || 0), 0);
-  if (listing) tambah('MERAH', `${listing} produk melanggar (Star/S&K) perlu dihapus/diperbaiki.`);
-  if (C.some(b => b.level !== 'HIJAU')) tambah('KUNING', `Star+: ${C.filter(b => b.level !== 'HIJAU').map(b => b.nama).join(', ')} belum memenuhi minggu ini (progres ${S.ps_plus_current_week_cnt ?? '?'}/${S.ps_plus_duration ?? 24}). Bila sudah Star+, gagal = Star+ dan Star dicabut (edu 7008) [cek].`);
+  if (listing) tambah(isStar ? 'MERAH' : 'KUNING', `${listing} produk melanggar (Star/S&K) perlu dihapus/diperbaiki.`);
+  const akibat = st.akibat_gagal_c ?? AKIBAT_C.star;
+  const prog = st.progres_star_plus ? `${st.progres_star_plus.minggu}/${st.progres_star_plus.durasi}` : `?/${S.ps_plus_duration ?? 24}`;
+  const belumC = C.filter(b => b.belum), tipisC = C.filter(b => !b.belum && b.level !== 'HIJAU');
+  if (belumC.length) tambah('KUNING', `Star+: ${belumC.map(b => `${b.nama} ${b.nilai ?? '–'} (target ${b.target_teks})`).join(', ')} belum memenuhi minggu ini (progres ${prog}): ${akibat}.`);
+  tipisC.forEach(b => tambah('KUNING', `Star+: ${b.nama} ${b.nilai ?? '–'} vs target ${b.target_teks} (margin ${b.margin})${b.kunci === 'penalty_points' && b.margin === 0 ? ': tambah 1 poin = gagal' : ' tipis'} (progres ${prog}; bila gagal: ${akibat}).`));
   const ms = musim(D.musim?.penalty_season_list, sekarang);
-  return { star: isStar, status_star: isStar ? 'Star' : `bukan Star (ps_status_type ${S.ps_status_type ?? '?'}) [cek]`, evaluasi_terakhir: k.wib(S.last_update_time), evaluasi_berikut: k.wib(S.next_suggest_time),
-    pertahanan: B, star_plus: C, banding: bnd, poin: tierPoin(poin, D.tiers?.tier_config_list, cariDaftar(D.kamus_sanksi, 'punishment_id')), musim: ms,
+  return { star: isStar, is_star_plus: st.star_plus, status_star: st.status, status_sumber: st.sumber, progres_star_plus: st.progres_star_plus, konsekuensi_gagal_c: isStar ? akibat : null,
+    evaluasi_terakhir: k.wib(S.last_update_time), evaluasi_berikut: k.wib(S.next_suggest_time), // non-Star: evaluasi undangan Star mingguan
+   
+    pertahanan: isStar ? B : [], progres_star: progres, star_plus: C, banding: bnd, poin: tierPoin(poin, D.tiers?.tier_config_list, cariDaftar(D.kamus_sanksi, 'punishment_id')), musim: ms,
     banding_star_berjalan: num(D.banding_star?.count), level: terburuk(al.map(x => x.level)), alasan: al };
+}
+
+// ---------- tren (snapshot kini vs >= 7 hari lalu) ----------
+// Nilai penilaian & Chat Dibalas: kriteria B Star bila ada, selain itu metrik Kesehatan Toko (SHOP_RATING / RESPONSE_RATE).
+// Dua sumber disimpan terpisah (star = kriteria B mingguan, toko = Kesehatan Toko); trenKesehatan hanya membandingkan sumber yang sama (§1.1: jangan dicampur).
+function angkaTren(D = {}) {
+  const m = arr(D.star?.metrics), g = key => { const x = m.find(y => y.metric_key === key); return x ? nilaiStar(x) : null; };
+  const M = metrikToko(D.configs, D.metric_list), t = kunci => M.find(x => x.kunci === kunci)?.nilai ?? null;
+  const star = { rating: g('shop_rating'), chat: g('crr') }, toko = { rating: t('SHOP_RATING'), chat: t('RESPONSE_RATE') };
+  const tB = key => { const x = m.find(y => y.metric_key === key); return x ? parseTarget(x.target_value).nilai : null; };
+  return { rating: star.rating ?? toko.rating, chat: star.chat ?? toko.chat, star, toko, batas_rating: tB('shop_rating'), batas_chat: tB('crr') };
+}
+// Pilih sumber yang ada di kedua snapshot (Star B dulu, lalu Kesehatan Toko); null bila tidak ada sumber bersama.
+const sumberSama = (A, P, k) => (A.star[k] != null && P.star[k] != null ? { x: A.star[k], x0: P.star[k], sumber: 'Star B' } : A.toko[k] != null && P.toko[k] != null ? { x: A.toko[k], x0: P.toko[k], sumber: 'Kesehatan Toko' } : null);
+// kini/lalu = { data, waktu (epoch ms) }. KUNING bila penilaian turun >= 0,1 atau chat turun >= 5 poin persen; proyeksi linear [perkiraan].
+function trenKesehatan(kini, lalu) {
+  if (!kini?.data || !lalu?.data || !(kini.waktu > lalu.waktu)) return null;
+  const hari = (kini.waktu - lalu.waktu) / HARI;
+  if (hari < 7 - 1e-9) return null;
+  const A = angkaTren(kini.data), P = angkaTren(lalu.data), al = [];
+  const baris = (nama, x, x0, ambang, batas, satuan, desimal) => {
+    if (x == null || x0 == null) return null;
+    const d = r2(x - x0), laju = d / hari, proy = r2(x + laju * 7);
+    const keBatas = laju < 0 && batas != null && x > batas ? Math.ceil((x - batas) / -laju) : null;
+    const f = v => String(desimal ? Number(v).toFixed(desimal) : v).replace('.', ',');
+    if (d <= -ambang + 1e-9) al.push({ level: 'KUNING', teks: `${nama} turun ${f(x0)}${satuan} → ${f(x)}${satuan} (${f(d)}${satuan === '%' ? ' pp' : satuan} dalam ${Math.round(hari)} hari). [perkiraan] linear: ±${f(proy)}${satuan} 7 hari lagi${keBatas != null ? `; menyentuh batas ${f(batas)}${satuan} dalam ±${keBatas} hari` : ''}.` });
+    return { lalu: x0, kini: x, delta: d, proyeksi_7_hari: proy, hari_ke_batas: keBatas };
+  };
+  const sR = sumberSama(A, P, 'rating'), sC = sumberSama(A, P, 'chat'), catatan = [];
+  [['Penilaian toko', sR, 'rating'], ['Chat Dibalas', sC, 'chat']].forEach(([n, s, kk]) => { if (!s && A[kk] != null && P[kk] != null) catatan.push(`${n}: snapshot kini dan lalu memakai sumber berbeda (kriteria Star B vs Kesehatan Toko, jendela berbeda): tidak dibandingkan [cek].`); });
+  const rating = sR ? baris('Penilaian toko', sR.x, sR.x0, 0.1, (sR.sumber === 'Star B' ? A.batas_rating : null) ?? 4.3, '', 2) : null;
+  const chat = sC ? baris('Chat Dibalas', sC.x, sC.x0, 5, (sC.sumber === 'Star B' ? A.batas_chat : null) ?? 55, '%', 0) : null;
+  if (rating) rating.sumber = sR.sumber; if (chat) chat.sumber = sC.sumber;
+  return { hari: r2(hari), rating, chat, catatan, level: terburuk(al.map(x => x.level)), alasan: al };
 }
 
 // ---------- chat-watch (C15) ----------
 // D: { performa (chat_performance_v2), funnel (angka saja), belum_dibalas {total, waktu[] epoch}, ai {status, performa, faq_pending, info_kurang}, antrean }
-function nilaiChat(D = {}, { sekarang = Date.now(), target = [70, 60, 55] } = {}) {
+// tambahanPulih: target Chat Dibalas lain (mis. B pertahanan Star & C Star+ dari snapshot kesehatan) yang ikut dihitung di `pulih` (tidak mengubah alarm).
+function nilaiChat(D = {}, { sekarang = Date.now(), target = [70, 60, 55], tambahanPulih = [] } = {}) {
   const al = [], tambah = (level, teks) => al.push({ level, teks }), P = D.performa || {};
   const total = num(P.total_enquiry), rate = num(P.total_responded_rate), agen = num(P.chat_responded_rate);
   const dibalas = total != null && rate != null ? Math.round(rate * total) : null;
-  const pulih = dibalas != null ? Object.fromEntries(target.map(t => [t, pulihChat(dibalas, total, t)])) : null;
+  const semuaT = [...new Set([...target, ...arr(tambahanPulih)].map(Number).filter(t => t > 0 && t < 100))].sort((x, y) => y - x);
+  const pulih = dibalas != null ? Object.fromEntries(semuaT.map(t => [t, pulihChat(dibalas, total, t)])) : null;
   if (rate != null) {
     const pct = r2(rate * 100);
     if (pct < target.at(-1)) tambah('MERAH', `Chat Dibalas ${pct}% < ${target.at(-1)}% (batas pertahanan Star): balas ${pulih[target.at(-1)]} chat berikut tanpa terlewat.`);
@@ -256,7 +350,7 @@ function nilaiChat(D = {}, { sekarang = Date.now(), target = [70, 60, 55] } = {}
 
 // ---------- rating-watch (C16) ----------
 // D: { dasbor (get_rating_dashboard.data), bintang (get_shop_info.rating_star), counts, buruk [{product_id, bintang, tanggal, dibalas}] }
-function nilaiRating(D = {}, { targetB = 4.3 } = {}) {
+function nilaiRating(D = {}, { targetB = 4.3, namaProduk = {} } = {}) {
   const al = [], tambah = (level, teks) => al.push({ level, teks }), M = D.dasbor?.metric || {};
   const bintang = num(D.bintang) > 0 ? num(D.bintang) : null, unrep = num(D.dasbor?.unreplied_bad_ratings) ?? 0;
   if (bintang != null && bintang < targetB) tambah('MERAH', `Penilaian toko ${bintang} < ${targetB} (batas pertahanan Star).`);
@@ -269,7 +363,7 @@ function nilaiRating(D = {}, { targetB = 4.3 } = {}) {
   const gr = num(M.good_rating_rate);
   if (gr != null && gr < 0.9) tambah('KUNING', `Ulasan baik ${r2(gr * 100)}% (< 90%): cek produk dengan ulasan buruk terbanyak.`);
   return { bintang, target_b: targetB, ulasan_30h: num(M.ratings_received), ulasan_30h_lalu: num(M.ratings_received_previous), tingkat_ulasan_pct: rr != null ? r2(rr * 100) : null,
-    baik_pct: gr != null ? r2(gr * 100) : null, buruk_belum_dibalas: unrep, per_produk: Object.entries(perProduk).map(([id, n]) => ({ product_id: id, belum_dibalas: n })).sort((a, b) => b.belum_dibalas - a.belum_dibalas),
+    baik_pct: gr != null ? r2(gr * 100) : null, buruk_belum_dibalas: unrep, per_produk: Object.entries(perProduk).map(([id, n]) => ({ product_id: id, ...(namaProduk[id] ? { nama: namaProduk[id] } : {}), belum_dibalas: n })).sort((a, b) => b.belum_dibalas - a.belum_dibalas),
     counts: D.counts || null, level: terburuk(al.map(x => x.level)), alasan: al, error: D._error || {} };
 }
 
@@ -347,7 +441,7 @@ async function kumpulRating(get) {
   return { ...D, _error: err };
 }
 
-module.exports = { LABEL, isi, cariDaftar, parseTarget, nilaiStar, lolos, marginDari, musim, tierPoin, jadwalBanding, pulihChat, metrikToko, ringkasKesehatan, starGuard,
+module.exports = { LABEL, isi, cariDaftar, parseTarget, nilaiStar, lolos, marginDari, musim, tierPoin, jadwalBanding, pulihChat, metrikToko, ringkasKesehatan, starGuard, statusStar, angkaTren, trenKesehatan,
   nilaiChat, nilaiRating, hanyaAngka, ulasanBuruk, kumpulKesehatan, kumpulChat, kumpulRating };
 
 // ================= CLI =================
@@ -362,7 +456,7 @@ const tabel = (kol, rows) => ['| ' + kol.join(' | ') + ' |', '|' + kol.map(() =>
 
 function terbaru(shop, area, pakaiFile = true) {
   if (pakaiFile && ada(a.file)) return baca(a.file);
-  if (!a.shop) throw new Error('Wajib --shop <shop_id> (atau --file <snapshot.json>).');
+  if (!shop) throw new Error('Wajib --shop <shop_id> (atau --file <snapshot.json>).');
   const dir = c.dataDir(shop, area), f = fs.readdirSync(dir).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x)).sort().at(-1);
   if (!f) throw new Error(`Belum ada snapshot ${area} untuk toko ${shop}. Jalankan: node kesehatan.js ${area === 'kesehatan' ? 'snapshot' : area} --port <p> --shop ${shop}`);
   return baca(path.join(dir, f));
@@ -382,10 +476,51 @@ function teksKesehatan(o) {
 }
 function teksStar(o) {
   const t = rows => tabel(['Kriteria', 'Nilai', 'Target', 'Margin', 'Status API', 'Level'], rows.map(b => [b.nama, b.nilai, b.target_teks, b.margin, b.status, b.level + (b.catatan ? ` (${b.catatan})` : '')]));
-  return [`# Star-guard: ${o.level} (${o.status_star})`, `Evaluasi terakhir ${o.evaluasi_terakhir ?? '–'}, berikut ${o.evaluasi_berikut ?? '–'}.`, '', '## Pertahanan Star (mingguan)', t(o.pertahanan),
-    ...(o.star_plus.length ? ['', '## Star+ (minggu terakhir)', t(o.star_plus)] : []), '',
-    `Banding Star (hanya Chat Dibalas): batas ${o.banding.batas} (${o.banding.sumber === 'api' ? 'API' : 'dari aturan Jumat 14.00 [cek]'}), ajukan ulang ${o.banding.ajukan_ulang}, keputusan ${o.banding.keputusan}.`,
-    `Poin ${o.poin.poin} (tier ${o.poin.tier})${o.poin.berikut ? `; ${o.poin.berikut.jarak} poin lagi -> ${o.poin.berikut.sanksi_baru.join(', ')}` : ''}.${o.musim ? ` Reset musim ${o.musim.reset}.` : ''}`, '', ...daftar(o)].join('\n');
+  const L = [`# Star-guard: ${o.level} (${o.status_star}; sumber ${o.status_sumber})`];
+  if (o.star) {
+    L.push(`Evaluasi terakhir ${o.evaluasi_terakhir ?? '–'}, berikut ${o.evaluasi_berikut ?? '–'}.${o.progres_star_plus ? ` Progres Star+ ${o.progres_star_plus.minggu}/${o.progres_star_plus.durasi} minggu; gagal kriteria C: ${o.konsekuensi_gagal_c}.` : ''}`, '', '## Pertahanan Star (mingguan)', t(o.pertahanan),
+      ...(o.star_plus.length ? ['', '## Star+ (minggu terakhir; ambang dibaca dari target_value API)', t(o.star_plus)] : []), '',
+      `Banding Star (hanya Chat Dibalas): batas ${o.banding.batas} (${o.banding.sumber === 'api' ? 'API' : 'dari aturan Jumat 14.00 [cek]'}), ajukan ulang ${o.banding.ajukan_ulang}, keputusan ${o.banding.keputusan}.`);
+  } else L.push('', `## Progres menuju Star`, o.progres_star?.total ? `${o.progres_star.terpenuhi}/${o.progres_star.total} kriteria terpenuhi.` : 'Data kriteria Star tidak tersedia (toko belum Star).');
+  if (o.tren) L.push('', `## Tren vs ${o.tren.hari} hari lalu`, `Penilaian ${o.tren.rating ? `${o.tren.rating.lalu} → ${o.tren.rating.kini}` : '–'} · Chat Dibalas ${o.tren.chat ? `${o.tren.chat.lalu}% → ${o.tren.chat.kini}%` : '–'}.`, ...arr(o.tren.catatan).map(c => '- ' + c));
+  L.push(`Poin ${o.poin.poin} (tier ${o.poin.tier})${o.poin.berikut ? `; ${o.poin.berikut.jarak} poin lagi -> ${o.poin.berikut.sanksi_baru.join(', ')}` : ''}.${o.musim ? ` Reset musim ${o.musim.reset}.` : ''}`, '', ...daftar(o));
+  return L.join('\n');
+}
+const sekarangCli = () => require('./operasional').parseSekarang(a.sekarang);
+const shopDari = S => (ada(a.shop) ? String(a.shop) : S?.shop_id != null ? String(S.shop_id) : null);
+function profilToko(shop) {
+  const pf = ada(a.profil) ? path.resolve(a.profil) : shop ? path.join(c.dataDir(shop), 'profil.json') : null;
+  return pf && fs.existsSync(pf) ? baca(pf) : null;
+}
+// Snapshot kesehatan pembanding: terbaru dengan tanggal <= tanggal kini − 7 hari.
+function snapshotLalu(shop, kini) {
+  try {
+    const dir = c.dataDir(shop, 'kesehatan'), tgl = String(kini.tanggal || '').slice(0, 10);
+    if (!tgl) return null;
+    const batas = new Date(Date.parse(tgl) - 7 * HARI).toISOString().slice(0, 10) + '.json';
+    const f = fs.readdirSync(dir).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x) && x <= batas).sort().at(-1);
+    return f ? baca(path.join(dir, f)) : null;
+  } catch { return null; }
+}
+const waktuSnap = S => Date.parse(S?.diambil || '') || Date.parse(`${S?.tanggal}T09:00:00+07:00`) || null;
+function gabungTren(o, kini, shop) {
+  const lalu = shop ? snapshotLalu(shop, kini) : null, tr = lalu ? trenKesehatan({ data: kini.data, waktu: waktuSnap(kini) }, { data: lalu.data, waktu: waktuSnap(lalu) }) : null;
+  if (!tr) return o;
+  return { ...o, tren: tr, alasan: [...o.alasan, ...tr.alasan], level: terburuk([o.level, tr.level]) };
+}
+function nama(shop) {
+  const P = profilToko(shop);
+  return Object.fromEntries(arr(P?.produk).map(p => [String(p.item_id), String(p.nama || '').replace(/\s*\[[^\]]*\]\s*$/, '').slice(0, 60)]));
+}
+// Target Chat Dibalas B (pertahanan Star) & C (Star+) dari snapshot kesehatan terbaru, untuk daftar pulih.
+function targetChatStar(shop) {
+  try {
+    const S = terbaru(shop, 'kesehatan', false).data, out = {};
+    const b = arr(S.star?.metrics).find(m => m.metric_key === 'crr'), cc = arr(cariDaftar(S.star_plus, 'metric_key')).find(m => m.metric_key === 'crr');
+    if (b) out[parseTarget(b.target_value).nilai] = 'pertahanan Star (B)';
+    if (cc) out[parseTarget(cc.target_value).nilai] = 'Star+ (C)';
+    return out;
+  } catch { return {}; }
 }
 
 c.main(async () => {
@@ -394,21 +529,23 @@ c.main(async () => {
   if (cmd === 'pulih') {
     const dibalas = Number(a.dibalas), total = Number(a.total), T = (ada(a.target) ? String(a.target) : '70,60,55').split(',').map(Number);
     if (!(total >= 0) || !(dibalas >= 0)) throw new Error('Wajib --dibalas <n> --total <n>.');
-    const o = { dibalas, total, pct: total ? r2(dibalas / total * 100) : null, perlu: Object.fromEntries(T.map(t => [t, pulihChat(dibalas, total, t)])) };
-    return console.log(a.json ? JSON.stringify(o, null, 2) : [`Chat Dibalas sekarang ${o.pct}% (${dibalas}/${total}).`, ...T.map(t => `- target ${t}%: balas ${o.perlu[t]} chat berikut berturut-turut`)].join('\n'));
+    const lbl = ada(a.shop) ? targetChatStar(a.shop) : {}, semua = [...new Set([...T, ...Object.keys(lbl).map(Number)])].filter(t => t > 0 && t < 100).sort((x, y) => y - x);
+    const o = { dibalas, total, pct: total ? r2(dibalas / total * 100) : null, perlu: Object.fromEntries(semua.map(t => [t, pulihChat(dibalas, total, t)])), label: lbl };
+    return console.log(a.json ? JSON.stringify(o, null, 2) : [`Chat Dibalas sekarang ${o.pct}% (${dibalas}/${total}).`, ...semua.map(t => `- target ${t}%${lbl[t] ? ` (${lbl[t]})` : ''}: balas ${o.perlu[t]} chat berikut berturut-turut`)].join('\n'));
   }
   if (cmd === 'snapshot') {
-    const D = ada(a.file) ? baca(a.file).data : await kolektor('kesehatan', ({ baca: g }) => kumpulKesehatan(g));
-    return cetak(ringkasKesehatan(D), teksKesehatan);
+    const S = ada(a.file) ? baca(a.file) : null, D = S ? S.data : await kolektor('kesehatan', ({ baca: g }) => kumpulKesehatan(g));
+    const o = ringkasKesehatan(D, { sekarang: sekarangCli() }), shop = shopDari(S);
+    return cetak(S ? gabungTren(o, S, shop) : o, teksKesehatan);
   }
   if (cmd === 'star') {
     // Toko Mall tidak memakai Star/Star+ (SKILL.md): tolak, arahkan ke rubrik Mall. Profil = isian user / hasil analisa-toko.
-    const pf = a.shop ? path.join(c.dataDir(a.shop), 'profil.json') : null, P = pf && fs.existsSync(pf) ? baca(pf) : null;
+    const S = terbaru(a.shop, 'kesehatan'), shop = shopDari(S), P = profilToko(shop);
     if (P?.tipe_toko === 'Mall' || P?.program?.mall === true) return console.log('Toko Mall: star-guard tidak berlaku. Pakai rubrik Mall (references/kesehatan-akun.md §1.3) lewat analisa-toko.js / next-actions.js.');
-    return cetak(starGuard(terbaru(a.shop, 'kesehatan').data), teksStar);
+    return cetak(gabungTren(starGuard(S.data, { sekarang: sekarangCli(), profil: P, poinLengkap: true }), S, shop), teksStar);
   }
   if (cmd === 'chat') {
-    const D = ada(a.file) ? baca(a.file).data : await kolektor('chat', async ({ baca: g, me, port }) => {
+    const S = ada(a.file) ? baca(a.file) : null, D = S ? S.data : await kolektor('chat', async ({ baca: g, me, port }) => {
       const out = await kumpulChat(g, { shopId: me.shop_id });
       if (a.antrean) { // conversation/attr butuh token widget chat -> tangkap dari halaman, simpan angka saja
         await k.jeda();
@@ -418,19 +555,25 @@ c.main(async () => {
       }
       return out;
     });
-    return cetak(nilaiChat(D), o => [`# Chat: ${o.level}`, `30 hari: ${o.total_chat ?? '–'} chat, dibalas ${o.dibalas_pct ?? '–'}% (agen ${o.agen_pct ?? '–'}%, AI ${o.ai_pct ?? '–'}%), waktu balas agen ${o.waktu_balas_agen_jam ?? '–'} jam, CSAT ${o.csat ?? '–'}.`,
-      o.pulih ? `Pemulihan: ${Object.entries(o.pulih).map(([t, x]) => `${t}% -> ${x} chat`).join(', ')}.` : '', `Belum dibalas (30 hari): ${o.belum_dibalas_30h ?? '–'}; masih < 12 jam: ${o.belum_dibalas_bisa_diselamatkan}.`, '', ...daftar(o), ...galat(o)].filter(Boolean).join('\n'));
+    const shop = shopDari(S), lbl = shop ? targetChatStar(shop) : {};
+    return cetak({ ...nilaiChat(D, { sekarang: sekarangCli(), tambahanPulih: Object.keys(lbl).map(Number) }), label_pulih: lbl }, o => [`# Chat: ${o.level}`, `30 hari: ${o.total_chat ?? '–'} chat, dibalas ${o.dibalas_pct ?? '–'}% (agen ${o.agen_pct ?? '–'}%, AI ${o.ai_pct ?? '–'}%), waktu balas agen ${o.waktu_balas_agen_jam ?? '–'} jam, CSAT ${o.csat ?? '–'}.`,
+      o.pulih ? `Pemulihan: ${Object.entries(o.pulih).sort((x, y) => y[0] - x[0]).map(([t, x]) => `${t}%${o.label_pulih[t] ? ` (${o.label_pulih[t]})` : ''} -> ${x} chat`).join(', ')}.` : '', `Belum dibalas (30 hari): ${o.belum_dibalas_30h ?? '–'}; masih < 12 jam: ${o.belum_dibalas_bisa_diselamatkan}.`, '', ...daftar(o), ...galat(o)].filter(Boolean).join('\n'));
   }
   if (cmd === 'rating') {
-    const D = ada(a.file) ? baca(a.file).data : await kolektor('rating', ({ baca: g }) => kumpulRating(g));
-    let targetB = 4.3, asal = 'default 4,3 [cek]'; // pertahanan Star (landing_page), eksplorasi 10-12-2026; dibaca dari snapshot kesehatan bila ada
-    try {
-      const S = (ada(a.kesehatan) ? baca(a.kesehatan) : terbaru(a.shop, 'kesehatan', false)).data;
-      const t = arr(S.star?.metrics).find(m => m.metric_key === 'shop_rating'), v = t && parseTarget(t.target_value).nilai;
-      if (v != null) { targetB = v; asal = 'snapshot kesehatan'; }
-    } catch (e) { asal += `: ${e.message}`; }
-    return cetak({ ...nilaiRating(D, { targetB }), target_b_asal: asal }, o => [`# Penilaian: ${o.level}`, `Bintang ${o.bintang ?? '–'} (batas ${o.target_b}, ${o.target_b_asal}); 30 hari ${o.ulasan_30h ?? '–'} ulasan (lalu ${o.ulasan_30h_lalu ?? '–'}), tingkat ulasan ${o.tingkat_ulasan_pct ?? '–'}%, baik ${o.baik_pct ?? '–'}%.`,
-      ...o.per_produk.map(x => `- product_id ${x.product_id}: ${x.belum_dibalas} ulasan buruk belum dibalas`), '', ...daftar(o), ...galat(o)].join('\n'));
+    const S = ada(a.file) ? baca(a.file) : null, D = S ? S.data : await kolektor('rating', ({ baca: g }) => kumpulRating(g));
+    // Target B dari snapshot kesehatan (--kesehatan, atau terbaru untuk --shop). Tanpa keduanya: default 4,3 [cek]; galat baca tidak masuk label.
+    let targetB = 4.3, asal = 'default 4,3 [cek]', catatan = null;
+    if (ada(a.kesehatan) || ada(a.shop)) {
+      try {
+        const K = (ada(a.kesehatan) ? baca(a.kesehatan) : terbaru(a.shop, 'kesehatan', false)).data;
+        const t = arr(K.star?.metrics).find(m => m.metric_key === 'shop_rating'), v = t && parseTarget(t.target_value).nilai;
+        if (v != null) { targetB = v; asal = 'snapshot kesehatan'; } else catatan = 'snapshot kesehatan tanpa target penilaian Star (toko non-Star?)';
+      } catch (e) { catatan = `target B tidak terbaca: ${e.message}`; }
+    }
+    const shop = shopDari(S);
+    return cetak({ ...nilaiRating(D, { targetB, namaProduk: shop ? nama(shop) : {} }), target_b_asal: asal, catatan_target: catatan }, o => [`# Penilaian: ${o.level}`, `Bintang ${o.bintang ?? '–'} (batas ${o.target_b}, ${o.target_b_asal}); 30 hari ${o.ulasan_30h ?? '–'} ulasan (lalu ${o.ulasan_30h_lalu ?? '–'}), tingkat ulasan ${o.tingkat_ulasan_pct ?? '–'}%, baik ${o.baik_pct ?? '–'}%.`,
+      o.catatan_target ? `Catatan: ${o.catatan_target}` : '',
+      ...o.per_produk.map(x => `- ${x.nama ? `${x.nama} (product_id ${x.product_id})` : `product_id ${x.product_id}`}: ${x.belum_dibalas} ulasan buruk belum dibalas`), '', ...daftar(o), ...galat(o)].filter((x, i) => x !== '' || i > 1).join('\n'));
   }
   throw new Error(`Subperintah tidak dikenal: ${cmd}. Lihat --help.`);
 });

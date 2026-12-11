@@ -4,8 +4,26 @@
 
 ## 0. Tanya dulu: sudah punya toko Shopee?
 
-- **Belum** (calon penjual), atau belum bisa login Seller Centre, atau tidak ada browser → **berhenti di sini**: tidak ada yang dianalisa. Konsultasi dari [toko-baru.md](toko-baru.md) §2 (syarat, biaya, pilihan produk, harga awal dengan `harga.js` offline). Pembuatan akun, verifikasi KTP/rekening dilakukan user sendiri.
+- **Belum** (calon penjual) atau belum bisa login Seller Centre → **berhenti di sini**: tidak ada yang dianalisa. Konsultasi dari [toko-baru.md](toko-baru.md) §2 (syarat, biaya, pilihan produk, harga awal dengan `harga.js` offline). Pembuatan akun, verifikasi KTP/rekening dilakukan user sendiri.
 - **Sudah** → lanjut §1, walau toko baru dan belum ada pesanan (analisa cepat karena katalog kecil; hasilnya menentukan tahap toko).
+- **Sudah, tetapi browser tidak tersedia atau ditolak user** → jangan paksa §1; pilih §0.1 (ada snapshot) atau §0.2 (tidak ada snapshot).
+
+### 0.1 Toko ada, tanpa browser, ada snapshot ≤ 7 hari
+
+```bash
+node <skill>/scripts/analisa-toko.js --dari-snapshot shopee-data/<shop_id>/snapshots/<tgl>.json [--tulis] [--sekarang <ISO>]
+```
+- Tanpa `--tulis`: laporan ke stdout saja. Dengan `--tulis`: juga disimpan ke `<SHOPEE_DATA_DIR>/<shop_id>/laporan/analisa-<tgl hari ini>.md`. Snapshot > 7 hari (atau tanpa tanggal) ditolak `--tulis` → minta data baru.
+- Keluaran stdout di sesi yang sama **sudah memenuhi Aturan 0**, dengan syarat **tanggal snapshot disebut di jawaban** (baris "Data per …" di laporan). Label BASI (> 24 jam) di laporan tetap disampaikan.
+- Lanjut offline: `laporan.js harian --shop <id> --offline` / `next-actions.js --shop <id>`.
+
+### 0.2 Toko ada, tanpa browser/data, tanpa snapshot
+
+Ini **bukan** calon penjual: tokonya ada, hanya datanya tidak terbaca. Jangan menawarkan browser lagi bila user sudah menolak.
+1. Hitung umum dengan `harga.js` memakai asumsi tertulis (kategori, tipe toko, target/HPP yang disebut user), mis. `harga.js --kategori "L1 > L2 > L3" --qty 1 --target <Rp>`.
+2. Tampilkan 3 kombinasi program: **tanpa program**, **GOX**, **GOX + Promo XTRA** (harga & bersih per pcs masing-masing).
+3. Tanyakan (maks. sekali, ringkas): kategori L1 > L2 > L3, tipe toko (Non-Star/Star/Star+/Mall), program aktif, status PPh 22, laba minimal per pcs.
+4. Beri rekomendasi **bersyarat** ("bila toko Star + GOX, harga minimal Rp …"). Tulis bahwa saran spesifik toko menunggu data (snapshot atau browser kapan pun user siap).
 - Tanyakan juga sekali: **toko Mall / Star / Star+ / biasa?** dan **kirim dari berapa gudang?** Jawabannya dicocokkan dengan hasil analisa (§3).
 
 ## 1. Siapkan browser yang sudah login

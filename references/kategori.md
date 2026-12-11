@@ -2,6 +2,7 @@
 
 as_of: 2026-12-11 · Biaya admin: edu 15965 (16-11-2026), **Non-Star = Star = Star+**; Mall memakai tabel admin sendiri (tidak selalu lebih mahal, lihat `biaya.md` §Mall) + biaya pembayaran 1,8% (maks Rp50rb/qty, edu 6756). Grup GOX: edu 7216 (03-12-2026) & 27684 (01-12-2026), tarif baru berlaku non-Mall **1-12-2026**, Mall 1-1-2027. Angka "Admin"/"Total %" di §1 = **Non-Mall**; toko Mall baca §10.
 Tabel resmi memakai sel rowspan → beberapa subkategori bisa salah baca; **selalu verifikasi di Kalkulator Biaya SC** sebelum menetapkan harga. Margin tipikal = sumber sekunder (blog alat penjual), keyakinan **rendah**.
+**Definisi "Margin tipikal"**: laba setelah potongan platform (admin, GOX, Promo XTRA, proses), dalam **% dari harga jual**, **sebelum** iklan dan komisi affiliate [cek]. "Tipis" ≈ ≤5%. Karena margin ini dihitung **sebelum** komisi, `affiliate.js komisi --kategori --hpp` hanya memakainya sebagai **patokan informatif** (catatan tarif maks aman, batas bawah rentang; "Tipis" = 5%, "Tinggi"/"Sedang"/"Bervariasi" = tanpa angka), tidak memengaruhi keputusan. Laba minimum yang benar-benar harus tersisa sesudah komisi ditanyakan ke user (`--laba-min`) [cek].
 
 ---
 
@@ -45,7 +46,7 @@ Data pasar FMCG online H1 2026 (Compas via media, sekunder): F&B +52% YoY (Shope
 | Pakaian pria | 8,25% | F | ~22,25% | Sama | Sama |
 | Sepatu | 9,00% | G | ~24,0% | Sama | Live try-on, tabel ukuran |
 | Tas, jam tangan, aksesoris rambut | 9–10% | H | ~24,5–25,5% | Sama | Video, affiliate |
-| Fashion muslim | 9,00% | E | ~22,5% | Sama | Ramadan, Live |
+| Fashion muslim | 8,25% (sub olahraga/renang 10%) | E | ~21,75% | Sama | Ramadan, Live |
 | Logam mulia & perhiasan | 4,25% | C | ~15,25% | Tipis | Kepercayaan, sertifikat |
 | Kecantikan & perawatan | 8,25% | E | ~21,75% | Laba 15–20% | Affiliate & Live, sampel, 100% Ori |
 | Rumah tangga – dapur & makan | ±10,0% [cek] | E | ~23,5% | Laba 12–18% | Paket set, video penggunaan |

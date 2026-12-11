@@ -177,7 +177,7 @@ Endpoint pendukung (GET): `get_instant_order_banner` (count, to_print_count), `h
 
 ---
 
-## 10. Tenggat kirim (`node operasional.js tenggat-kirim --port <p> --shop <id> [--maks 40]`)
+## 10. Tenggat kirim (`node operasional.js tenggat-kirim --port <p> --shop <id> [--maks 40] [--poin <n>] [--sekarang <waktu WIB>]`)
 
 Sumber data (eksplorasi 10-12-2026, uji live 11-12-2026):
 - `POST /api/v3/order/search_order_list_index` tab **300** (Perlu Dikirim), `filter.order_to_ship_status` **1 = perlu diproses**, **2 = telah diproses** (teramati 11-12-2026 mengembalikan pesanan yang sudah diatur kirim [cek definisi resmi]), urut `sort_type 1 ascending`. Kode tab lain: 400 Dikirim, 500 Selesai; Belum Bayar/Semua [cek 100/200].
@@ -187,30 +187,42 @@ Sumber data (eksplorasi 10-12-2026, uji live 11-12-2026):
 
 | Kondisi | Level | Aksi (dikerjakan user) |
 |---|---|---|
+| Lewat `ship_by_date` (TERLAMBAT, sudah dihitung LSR) | **MERAH** (ritme-kerja §2.1: ≥1 pesanan lewat batas kirim = MERAH); bobot ganda bila poin penalti ≥2 (poin dari `--poin` atau snapshot kesehatan terbaru) | kirim/pastikan pickup SEKARANG |
 | < 2 jam sebelum batal otomatis, atau sudah lewat | **MERAH** | kemas & atur kirim / pastikan pickup SEKARANG (batal = NFR) |
 | Instant/IP belum dicetak (`to_print_count` > 0) | **MERAH** | cetak & serahkan (batas ±1 jam / 45 menit) |
-| Lewat `ship_by_date` (TERLAMBAT, sudah dihitung LSR) atau < 6 jam | KUNING | kirim hari ini |
+| Batas kirim < 6 jam | KUNING | kirim hari ini |
 | Sudah diatur kirim, batas kurir terima < 24 jam | KUNING | cek Serah Terima |
 | Selebihnya (< 24 jam / > 24 jam) | HIJAU | urut batas terdekat |
 
-Kategori pesanan belum diproses mengacu ke `ship_by_date`; yang sudah diproses mengacu ke batas kurir terima. Channel Instant dikenali dari id 8007/8008/80053… (`get_channel_display_name`) [cek daftar lengkap]. Exit 2 bila ada MERAH → cocok dijalankan tiap 1–2 jam pada jam kerja.
+Kategori dihitung dari `ship_by_date` **lebih dulu** (sudah lewat = TERLAMBAT, juga untuk pesanan yang sudah diatur kirim tetapi belum diterima kurir); batas batal otomatis hanya jadi info tambahan di kolom aksi ("batal otomatis dalam N jam"). Pesanan yang sudah diproses dan belum lewat batas kirim mengacu ke batas kurir terima. Tabel mencetak **sisa jam** ke batas kirim dan ke batal otomatis; acuan waktu = `--sekarang` (bawaan jam sekarang; snapshot `--file` > 3 jam diberi peringatan). `item_id`/`model_id` dari kartu pesanan (bila ada) → ringkasan per produk. Channel Instant dikenali dari id 8007/8008/80053… (`get_channel_display_name`) [cek daftar lengkap]. Exit 2 bila ada MERAH → cocok dijalankan tiap 1–2 jam pada jam kerja.
 
-## 11. Retur, pembatalan, gagal kirim (`node operasional.js retur --port <p> --shop <id> [--halaman 3]`)
+## 11. Retur, pembatalan, gagal kirim (`node operasional.js retur --port <p> --shop <id> [--halaman 3] [--sekarang <waktu WIB>]`)
 
 - `POST /api/v4/seller_center/return/return_list/get_exceptional_case_list` (page_size 40, `flow_tab 1`, `case_tab 0`, `sorting_field 1`) + `get_key_action_count`. Uang `display_*` = Rp string biasa.
-- Disimpan per kasus: `return_id`, jenis, status, **label** alasan (dipotong 60 karakter), solusi, kurir, refund, tenggat (`seller_due_date`, `seller_evidence_deadline`, `return_by_date`, `offer_due_date`, `seller_compensation_appeal_due_date`, `return_ship_due_date`). Objek `buyer` dan teks bebas tidak disimpan.
+- Disimpan per kasus: `return_id`, jenis, status, **label** alasan persis (dipotong 60 karakter), solusi, kurir, refund, tenggat (`seller_due_date`, `seller_evidence_deadline`, `return_by_date`, `offer_due_date`, `seller_compensation_appeal_due_date`, `return_ship_due_date`), serta `item_id`, `model_id`, nama produk (bukan data pembeli; nama field di kasus retur belum teramati, dicari di luar objek pembeli [cek]). Objek `buyer` dan teks bebas tidak disimpan.
+- Kasus/pesanan **multi-produk**: semua `item_id`/`model_id` disimpan di `items` dan dihitung di tiap produk pada `per_produk` (refund kasus multi-produk ikut tercatat di tiap produknya, jadi jumlah refund per produk bisa melebihi total [cek]).
+- Ringkasan: per jenis, **per alasan persis** (label apa adanya, bukan dikelompokkan bebas), per status, per kurir, **per produk** (`item_id` → nama dari `profil.json`; model, 3 alasan teratas, refund retur).
+- **Refund dipecah** (teks & `--json` `refund`): `sudah_direfund` (status Selesai / Dana Dikembalikan; arti "Selesai" = refund ke pembeli [cek]), `berpotensi` (masih diproses/menunggu tanggapan/barang dikirim kembali), `pembatalan` (Pembatalan sebelum kirim: dana kembali, barang tidak keluar → **bukan kerugian retur**), `tidak_jadi` (permintaan dibatalkan/ditolak). `refund_total` = jumlah semua (lama).
+- Tenggat: daftar kasus bertenggat dengan **sisa jam** (`tenggat_terdekat`); < 24 jam = MERAH.
+- `to_respond` dari `get_key_action_count` ≠ jumlah kasus berstatus "Menunggu Tanggapan" di daftar terbaca → KUNING **[cek]** (daftar terpotong, definisi status beda, atau data berubah): cocokkan di halaman Pengembalian sebelum menjawab angka.
 - Pola umum (eksplorasi 10-12-2026): mayoritas kasus = Pembatalan sebelum kirim (bukan kerugian riil); alasan yang sering muncul: "Alasan Lainnya", "Ubah rincian & pesan ulang", "Tidak ada pembayaran", "Aktivitas tidak wajar".
 
-| Alasan (pola label) | Ambang | Level | Saran |
+| Alasan (pola label, dicocokkan berurutan) | Ambang | Level | Saran |
 |---|---|---|---|
 | Stok habis | ≥1 | **MERAH** | kesalahan penjual → NFR; sinkronkan stok, arsipkan SKU kosong (§7) |
 | Penjual tidak mengatur pengiriman tepat waktu | ≥1 | **MERAH** | batal otomatis → NFR; jalankan `tenggat-kirim` harian |
-| Salah/kurang/tidak sesuai/tidak original | ≥1 | KUNING | NFR; QC, foto & deskripsi |
-| Aktivitas tidak wajar | ≥2 | KUNING | batasi kuota voucher per pembeli di SKU promo |
-| Tidak ada pembayaran | ≥3 dan ≥10% kasus | KUNING | tinjau COD / jasa kirim dengan COD |
-| Pecah/rusak/bocor/hilang | ≥1 | KUNING | Asuransi Pengiriman, video packing, kemasan |
+| **Salah ukuran/varian dikirim** ("salah ukuran dikirim", "tidak sesuai pesanan", "salah kirim", "menerima produk yang salah", "penjual mengirim … salah", daftar "salah ukuran, salah warna") | ≥1 | KUNING | kesalahan packing → NFR. **QC packing**: cocokkan SKU & varian di label pesanan dengan barang sebelum segel, pisahkan rak per ukuran/varian, foto/video isi paket |
+| **Ukuran tidak sesuai / size chart** | ≥1 | KUNING | Panduan Ukuran dalam **cm** per varian (fashion: lingkar dada, panjang badan, lebar bahu, panjang lengan), foto produk sedang diukur dengan meteran, toleransi ±1–2 cm, saran naik satu ukuran bila potongan kecil (`kategori.md` §6 Fashion, `seo-listing.md` Panduan Ukuran & foto ukuran) |
+| **Warna berbeda dengan foto** | ≥1 | KUNING | foto ulang di cahaya alami tanpa filter, satu foto per varian warna, catatan "warna bisa sedikit berbeda karena layar" (`seo-listing.md`) |
+| Salah/kurang/tidak sesuai/tidak original (lainnya) | ≥1 | KUNING | NFR; QC, foto & deskripsi |
+| Aktivitas tidak wajar (sumber pembeli) | ≥2 | KUNING | batasi kuota voucher per pembeli di SKU promo |
+| Tidak ada pembayaran (sumber pembeli) | ≥3 dan ≥10% kasus | KUNING | tinjau COD / jasa kirim dengan COD |
+| **Cacat produk** (cacat, jahitan, sobek, noda, tidak berfungsi, kedaluwarsa) | ≥1 | KUNING | **QC produk** sebelum dikemas (jahitan/fungsi/tanggal kedaluwarsa per unit), tolak stok cacat dari pemasok, catat batch bermasalah |
+| Pecah/rusak/bocor/hilang/penyok (perjalanan) | ≥1 | KUNING | Asuransi Pengiriman, video packing, kemasan |
 | Ubah alamat/rincian, berubah pikiran | – | info | bukan NFR (edu 6868) |
 | Tenggat kasus < 24 jam | ≥1 | **MERAH** | tanggapi di `/portal/sale/returnrefundcancel` (bukti: video packing, foto berat, resi) |
+
+**Pola dominan = akar masalah:** satu label alasan (yang cocok dengan baris tabel di atas) mencakup **≥40% kasus dan ≥3 kasus** → **MERAH** "Akar masalah: <label> n/N kasus (x%)" dengan saran baris itu (menggantikan baris KUNING label yang sama). Kecuali alasan **bersumber dari pembeli** (tidak ada pembayaran, aktivitas tidak wajar): tidak dinaikkan, ambang barisnya tetap berlaku. Label dominan yang **tidak cocok** dengan baris mana pun (mis. "Berubah pikiran") → KUNING "Pola dominan … [cek]: baca detail kasus". Jawaban ke user dimulai dari akar masalah ini (mis. toko fashion dengan 58% retur "ukuran tidak sesuai" → perbaiki Panduan Ukuran dulu, baru hal lain).
 
 Semua aksi retur (terima, tolak, banding, kirim bukti) = MUTASI → dilakukan user.
 

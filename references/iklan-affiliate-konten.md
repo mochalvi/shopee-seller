@@ -41,7 +41,7 @@ Akses: `seller.shopee.co.id/portal/web-seller-affiliate/<slug>` (Beranda `homepa
 ### 4.0 Skrip `scripts/affiliate.js`
 | Subperintah | Browser? | Isi | Exit 2 bila |
 |---|---|---|---|
-| `komisi --harga --tarif [--tl] [--hpp\|--target] [--mcn] [--rek-min]` + opsi biaya `harga.js` | tidak | komisi/pcs (+PPN), bersih sebelum/sesudah, **tarif maks** (impas terhadap HPP/target), **harga agar bersih tetap** (…99), kelayakan Promo MCN | tarif > tarif maks / > 80%, atau peringatan (di bawah rekomendasi kategori, >30%) |
+| `komisi --harga --tarif [--tl] [--hpp\|--target] [--mcn] [--rek-min] [--laba-min <%\|Rp>]` + opsi biaya `harga.js` | tidak | komisi/pcs (+PPN), bersih sebelum/sesudah, **tarif maks impas** (laba 0 terhadap HPP/target) dan **tarif maks aman** (sisa laba ≥ `--laba-min`), **harga agar bersih tetap** (…99), kelayakan Promo MCN | tarif > tarif maks / > 80%, atau peringatan (di bawah rekomendasi kategori, >30%) |
 | `status --port --shop [--tarif-maks]` | ya (baca-saja) | → `shopee-data/<shop>/affiliate/<tgl>.json`: batas tarif, izin, rekomendasi tarif kategori toko, produk berkomisi per status/tarif, **Terminating + tanggal berakhir**, KomisiXTRA Khusus, sampel, AMS Max, tagihan, kinerja 30 hari (D-1), Promo MCN di kategori toko | ada peringatan (tarif < rekomendasi, tagihan menunggak, status komisi tidak normal) |
 | `konversi --port --shop [--hari 30] [--sampai]` | ya | → `affiliate-konversi/`: pesanan, penjualan, komisi, PPN, total dipotong, % langsung vs tidak langsung, sumber eksternal, pembeli baru/lama, ROI, **tarif efektif riil** = dipotong ÷ penjualan. **Tanpa** nama/username/ID affiliate & order_sn (whitelist field) | – |
 | `konten --port --shop [--dim 30d]` | ya | → `konten/`: izin live, Live & Video (penonton, efektif, completion, GMV toko vs via kreator lain, funnel), Promo Livestream Affiliate aktif/maks; saran | – |
@@ -74,7 +74,8 @@ Semua subperintah kolektor bisa `--file <snapshot.json>` (ringkas ulang tanpa br
 ```
 faktor          = 1 − 0,5 × porsi_tidak_langsung        (porsi 0..1; semua tidak langsung → 0,5)
 komisi_rp/pcs   = harga_bayar × tarif × faktor × 1,11   (harga_bayar = setelah diskon & voucher, tanpa ongkir)
-tarif_maks      = (bersih_tanpa_komisi − HPP) ÷ (harga_bayar × 1,11 × faktor)     ← impas; pakai target bila ingin laba tersisa
+tarif_maks      = (bersih_tanpa_komisi − HPP) ÷ (harga_bayar × 1,11 × faktor)     ← IMPAS: laba 0
+tarif_maks_aman = (bersih_tanpa_komisi − HPP − laba_min) ÷ (harga_bayar × 1,11 × faktor)   ← AMAN: laba_min tersisa
 harga_tetap     = harga …99 terendah dengan bersih(harga, komisi) ≥ bersih tanpa komisi
 Promo MCN layak hanya bila tarif_min_promo ≤ tarif_maks
 ```
@@ -82,8 +83,10 @@ Contoh: Rp35.985 × 4% × 50% = Rp719,7 → ×1,11 = **Rp799** (laporan konversi
 `harga.js --ams <%> --ams-tl <%>` (tumpukan promo) dan `harga.js --ams-maks` memakai rumus yang sama.
 
 ### 4.3 Cara memakai (keputusan)
-1. **Hitung dulu**: `affiliate.js komisi` per SKU dengan HPP. Tarif rekomendasi kategori > tarif maks → AMS tidak kompetitif di harga ini: pakai paket/bundel bernilai lebih tinggi, atau harga kanal yang menampung komisi (`harga_tetap`), atau lewati.
-2. **Mulai kecil & per hasil**: AMS dibayar hanya per pesanan selesai (tanpa modal di depan). Mulai dari SKU bermargin, tarif di rentang rekomendasi tetapi ≤ tarif maks. Produk baru: tarif ≥ rekomendasi min + sampel (biaya sampel dihitung sebagai biaya pemasaran).
+**Aman ≠ impas.** `tarif_maks` = tarif yang membuat laba per pesanan affiliate tepat **nol** (di atasnya rugi; di angka itu pun kerja tanpa untung). `tarif_maks_aman` = tarif yang masih menyisakan **laba minimum** (`--laba-min 15%` atau `7,5` = persen harga jual; `--laba-min Rp5000` atau `5.000` = Rp/pcs; bulat < 100 tanpa tanda = persen, bulat 100–999 tanpa tanda ditolak karena ambigu). Pilih tarif ≤ **tarif maks aman**; tarif di antara aman dan impas = PERINGATAN (laba tergerus), di atas impas = TIDAK LAYAK. Bila laba minimum tidak tercapai bahkan di tarif 0%, `tarif_maks_aman` = **tidak ada** (null, bukan 0%); bila bersih tanpa komisi pun < HPP, `tarif_maks` = tidak ada dan keputusan TIDAK LAYAK.
+Dengan `--kategori`: `--rek-min` default = batas bawah patokan edu 11241 (FMCG/kebutuhan harian 8%, fashion 8%, lifestyle/kecantikan/rumah 6%, elektronik 2%, aksesoris elektronik 4%). Bila `--hpp` juga ada dan `--laba-min` tidak diberi, skrip mencetak tarif maks aman terhadap batas bawah "Margin tipikal" kategori (`kategori.md` §1: fashion 18%, kecantikan 15%, rumah tangga dapur & makan 12%, perawatan rumah/elektronik/kebutuhan harian "Tipis" 5%; aksesoris HP "Tinggi" dan kategori tanpa angka = tanpa patokan) **sebagai catatan informasi saja**: keputusan tidak berubah. Alasannya: margin tipikal adalah laba **sebelum** komisi, jadi bukan laba yang wajib tersisa sesudah komisi. Tabel patokan ini berkeyakinan rendah [cek] dan perlu ditinjau user; tanyakan laba minimum yang diinginkan user lalu pakai `--laba-min` (angka user selalu menang dan memengaruhi keputusan). Tanpa `--hpp`, tarif maks aman = tarif maks terhadap `--target` (target dianggap sudah HPP + laba; dicatat di `catatan`, bukan peringatan).
+1. **Hitung dulu**: `affiliate.js komisi` per SKU dengan HPP (+ `--laba-min` atau `--kategori`). Tarif rekomendasi kategori > tarif maks aman → AMS tidak kompetitif di harga ini tanpa mengorbankan laba: pakai paket/bundel bernilai lebih tinggi, atau harga kanal yang menampung komisi (`harga_tetap`), atau lewati.
+2. **Mulai kecil & per hasil**: AMS dibayar hanya per pesanan selesai (tanpa modal di depan). Mulai dari SKU bermargin, tarif di rentang rekomendasi tetapi ≤ **tarif maks aman**. Produk baru: tarif ≥ rekomendasi min + sampel (biaya sampel dihitung sebagai biaya pemasaran).
 3. **Baca `affiliate.js status`** mingguan:
    - produk di bawah rekomendasi minimum → affiliate jarang memilih; naikkan hanya bila ≤ tarif maks;
    - `Terminating` → komisi masih dipotong sampai tanggal berakhir; jangan hitung hemat sebelum tanggal itu;

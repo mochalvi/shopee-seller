@@ -73,6 +73,14 @@ Pintasan skrip (eksplorasi 10-12-2026):
 - Langkah 5: `node scripts/insight.js promo-audit ...` (promo aktif/berakhir per jenis + quick win alat gratis).
 - Langkah 7: `node scripts/keuangan.js program ...` (tarif di S&K program vs `data/tarif.json`, free trial H-3, syarat program) dan `keuangan.js tarif-sync ...` (artikel biaya Edu berubah).
 
+**Jalur offline** (browser tidak tersedia/ditolak; pakai snapshot terbaru dan sebut tanggalnya di jawaban):
+1. `node scripts/analisa-toko.js --dari-snapshot shopee-data/<id>/snapshots/<tgl>.json` (tren 7/30 hari, temuan MERAH/KUNING; `--tulis` untuk menyimpan laporan).
+2. `node scripts/insight.js kpi --file shopee-data/<id>/kpi/<tgl>.json` (langkah 1: pengunjung/penjualan/konversi vs periode sebelumnya).
+3. `node scripts/insight.js promo-audit --file shopee-data/<id>/promo-audit/<tgl>.json` (langkah 5: promo berakhir).
+4. `node scripts/kesehatan.js rating --file shopee-data/<id>/rating/<tgl>.json` (ulasan buruk/rating turun).
+5. Cek stok 0 × penjualan 30 hari: produk di snapshot analisa dengan `stok` 0 tetapi `p30.unit` > 0 = penjualan hilang karena kosong → restock dulu.
+Area tanpa snapshot → sebut "belum ada data" dan jangan menebak penyebabnya.
+
 | # | Pertanyaan | Sumber data | Tanda penyebab |
 |---|---|---|---|
 | 1 | Kapan mulai turun, seberapa dalam? | `key-metrics` harian `period=past30days` (pengunjung toko, PV, pesanan dibuat/dibayar per hari) | Titik patah tanggal X; turun bertahap = pesaing/umur listing, turun tajam = harga/tarif/stok/promo berakhir |

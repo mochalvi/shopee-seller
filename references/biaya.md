@@ -63,7 +63,7 @@ as_of 01-12-2026 · edu 3489, 15965, 6756 (23-07-2026)
 Rentang admin Mall seluruh kategori: 11,70 / 10,45 / 10,20 / 9,95 / 7,70 / 7,20 / 6,20 / 4,70 / 4,20 / 3,20 / 2,50% (lengkap: `tarif.json` → `mall.admin_kategori`). Kecantikan & pakaian Mall 9,95%; Perlengkapan Rumah 11,70%. **Plus Biaya Pembayaran Mall 1,8%** (maks Rp50.000/kuantitas, semua kategori, edu 6756).
 - Mall **tidak selalu lebih mahal**: Makanan Instan 7,20 vs 9,00; perhiasan non-berharga 7,70 vs 9,00; HP 4,70 & laptop 4,20 vs 5,25; Hewan/Hobi 7,70 vs 9,50 (edu 15965).
 - Tanggal efektif tabel admin Mall tidak dicantumkan edu 15965 [cek]. GOX Mall: tarif & pemetaan grup **lama** s.d. 31-12-2026, baru 1-1-2027 (edu 27684).
-- Bandingkan bersih Non-Mall vs Mall untuk produk yang sama: `harga.js --kategori ... --banding-segmen --harga <Rp> --target <Rp>`.
+- Bandingkan bersih Non-Mall vs Mall untuk produk yang sama: `harga.js --kategori ... --banding-segmen --harga <Rp> --target <Rp>`. Tambah `--hpp <Rp>`: baris dengan bersih < HPP = "TOLAK (DI BAWAH MODAL)", target < HPP = "TAHAN (TARGET < HPP)" (+ `peringatan_hpp` per baris, exit 2; di `--json` catatan dicetak ke stderr).
 
 ## 3. Gratis Ongkir XTRA (GOX)
 as_of 03-12-2026 · edu 27684 (01-12-2026), 7216 (03-12-2026)
@@ -83,7 +83,7 @@ as_of 03-12-2026 · edu 27684 (01-12-2026), 7216 (03-12-2026)
 | Maks/kuantitas | Rp40.000 | Rp60.000 | **Rp60.000** | **Rp80.000** |
 
 - Tarif baru berlaku **1-12-2026 untuk Non-Mall** (Non-Star, Star, Star+) dan **1-1-2027 untuk Mall**.
-- Dikenakan ke **semua** pesanan selesai peserta, pakai voucher GOX atau tidak. Edu 3489 masih menulis cap Rp40rb/Rp60rb (teks lama); 27684 & halaman Pengelolaan Program memakai Rp60rb/Rp80rb → pakai yang baru.
+- Dikenakan ke **semua** pesanan selesai peserta, pakai voucher GOX atau tidak. Edu 3489 masih menulis cap Rp40rb/Rp60rb (teks lama); 27684 & halaman Pengelolaan Program memakai Rp60rb/Rp80rb → Non-Mall sejak 1-12-2026 dan Mall sejak 1-1-2027 pakai Rp60rb/80rb; pesanan Mall s.d. 31-12-2026 masih Rp40rb/60rb (§11 #1).
 
 | Grup baru (1-12-2026) | Kategori (lengkap: `tarif.json` → `gox.grup_kategori`) |
 |---|---|
@@ -225,7 +225,7 @@ HP Rp3.000.000 ikut Promo XTRA: 4,5% × 3.000.000 = Rp135.000 → kena cap **Rp6
 
 | # | Hal | Status |
 |---|---|---|
-| 1 | Cap GOX: edu 3489 (Rp40rb/60rb) vs 27684 & Program Saya (Rp60rb/80rb) | Pakai Rp60rb/80rb |
+| 1 | Cap GOX: edu 3489 (Rp40rb/60rb) vs 27684 & Program Saya (Rp60rb/80rb) | Ikut tanggal pesanan & segmen: **Non-Mall mulai 1-12-2026 dan Mall mulai 1-1-2027: Rp60rb/80rb**; **Mall s.d. 31-12-2026: Rp40rb/60rb (tarif lama)** (`data/tarif.json` `gox.lama`) |
 | 2 | Basis biaya saat voucher penjual dipakai | Resmi: setelah voucher penjual (3489). Voucher toko yang didanai Shopee tidak mengubah escrow (eksplorasi 10-12-2026); voucher yang benar-benar didanai penjual belum terverifikasi di pesanan nyata [cek] |
 | 3 | Grup GOX kategori Kesehatan/obat | E, kecuali Kesehatan Seksual D, sebagian perawatan mata D/H (edu 7216, 03-12-2026) |
 | 4 | Hemat Biaya Kirim Rp170/pesanan | [cek] sumber sekunder |

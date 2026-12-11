@@ -3,7 +3,10 @@
 as_of: 2026-12-11 (perintah `laporan.js`) / 2026-12-10 · Jadwal Star/kesehatan dari edu 7001 & SC; jadwal kampanye dari `kampanye-subsidi.md`. Tanda **[cek]** = belum terverifikasi.
 Aturan umum:
 - **Data Business Insights / Data Toko siap setelah ±09:00 WIB** untuk hari sebelumnya. Run sebelum itu → tandai "data belum siap", pakai data terakhir, jangan simpulkan tren.
-- Setiap laporan diawali header: **Toko: <nama> (#shop_id) · data per <tanggal jam WIB>**. Identitas toko dicek lewat shop_id dulu.
+- Setiap laporan diawali header: **Toko: <nama> (#shop_id) · data per <tanggal jam WIB>** (nama dari `profil.json`, "data per" = snapshot terbaru). Identitas toko dicek lewat shop_id dulu.
+- **Satu jam acuan per laporan**: semua hitungan dalam satu laporan (umur data, sisa jam tenggat, agenda, hari stok kosong) memakai satu waktu yang sama, yaitu `--sekarang <ISO>` (default: jam saat laporan dibuat). Jangan mencampur jam dari dua run; laporan ulang = jam acuan baru.
+- **Saran ikut/tidak ikut sesi kampanye/promo wajib beralasan angka**: kutip hasil `kampanye.js guard` atau `harga.js`/`promo-cek.js` (bersih/pcs vs target, verdict IKUT/TANYA/TOLAK, alasan TOLAK). Tanpa hasil guard → tulis "belum dicek guard", bukan saran.
+- **Konsekuensi kebijakan diberi sumber**: klaim seperti "naik harga merusak patokan harga terendah 30 hari", "NFR ≥10% = poin", "Star dicabut" disertai nomor edu / rujukan reference, atau ditandai **[cek]** bila belum terverifikasi.
 - Data berumur >24 jam diberi label "basi".
 - Pengingat **tidak pernah memicu aksi tulis**; ia hanya menyiapkan draf & angka untuk diputuskan user.
 - Setiap laporan ditutup dengan aksi prioritas dari `next-actions.js` (harian 3–5, mingguan ≤10, bulanan ≤15), masing-masing berlabel biaya **GRATIS / SUBSIDI / KOMISI / BERBAYAR** (pemetaan dari label rinci: [klasifikasi-fitur.md](klasifikasi-fitur.md) §0), nilai konkret, menu SC, skrip pendukung, dan "butuh izin user" atau "tanpa izin (baca/cek)".
@@ -13,18 +16,25 @@ Aturan umum:
 
 ## 0. Menjalankan ritme dengan `laporan.js`
 
-Semua laporan dibuat oleh `node <skill>/scripts/laporan.js <mode> --shop <shop_id> --port <p>` dan ditulis ke `shopee-data/<shop_id>/laporan/`. Kolektor dijalankan berurutan sebagai proses terpisah (tab sendiri, guard shop_id, jeda ≥ 3 dtk); captcha/login/429/toko salah (exit 3/4/5) menghentikan semua langkah browser sisanya. `--offline` = hanya snapshot tersimpan; `--hanya a,b` / `--lewati a,b` memilih langkah; `--maks-request 150` = batas total (termasuk 2 request tab+guard per kolektor).
+Semua laporan dibuat oleh `node <skill>/scripts/laporan.js <mode> --shop <shop_id> --port <p>` dan ditulis ke `shopee-data/<shop_id>/laporan/`. Kolektor dijalankan berurutan sebagai proses terpisah (tab sendiri, guard shop_id, jeda ≥ 3 dtk); captcha/login/429/toko salah (exit 3/4/5) menghentikan semua langkah browser sisanya. `--offline` = hanya snapshot tersimpan; `--tanpa-tulis` = cetak saja, tidak menulis laporan maupun langkah offline yang menulis (`ledger`) — pakai untuk uji/eval; `--sekarang <ISO>` = jam acuan tunggal; `--hanya a,b` / `--lewati a,b` memilih langkah; `--maks-request 150` = batas total (termasuk 2 request tab+guard per kolektor).
 
 | Mode | Kapan | Kolektor yang dijalankan (id langkah) | Berkas |
 |---|---|---|---|
 | `harian` | tiap pagi ±09:30 WIB (setelah data BI siap) | `alarm` (insight) · `tenggat-kirim` (operasional) · `kesehatan` + `chat` (kesehatan) · `kampanye` (tenggat ≤14 hari) · `iklan` (hanya bila ada kampanye iklan berjalan/terjadwal atau saldo) · `ledger` (offline) → 3–5 aksi + agenda 3 hari | `harian-YYYY-MM-DD.md` |
 | `mingguan` | Senin 10:00 | harian + `snapshots` (analisa-toko, menjaga Aturan 0) · `kpi` 7 hari · `diagnosis` · `promo-audit` · `rating` · `kata-kunci` · `pesaing` (bila `profil.json` punya `kata_kunci`) · `program` · `affiliate` · `retur` · `iklan-mingguan` (offline) → ≤10 aksi + agenda 7 hari + lampiran keluaran tiap skrip | `mingguan-YYYY-Www.md` |
 | `bulanan` | tgl 1 | mingguan + `rekon` (penghasilan nyata vs rumus) · `tarif-sync` (Edu Hub) · `kampanye-pola` (riwayat sesi → ROI/pola) · `affiliate-konversi` · `konten` · `ledger-lihat` → ≤15 aksi | `bulanan-YYYY-MM.md` |
-| `agenda` | kapan saja (offline) | tidak ada; gabungan ritme §1 + tenggat kampanye per hari + evaluasi/banding Star + reset musim poin + bonus saldo/misi iklan + free trial program | `agenda-YYYY-MM-DD.md` |
+| `agenda` | kapan saja (offline) | tidak ada; gabungan ritme §1 + tenggat kampanye per hari + evaluasi/banding Star + reset musim poin + bonus saldo/misi iklan + free trial program. Disaring per toko: banding Star hanya Star/Star+ (bukan Non-Star/Mall); VIP hanya bila `program.promo_xtra`; Garansi 100% Ori hanya bila rating >4,5; tahap calon/nol/awal memakai ritme §1.6 (tanpa jadwal kampanye/Star/VIP). Nilai tidak diketahui → butir tetap tampil | `agenda-YYYY-MM-DD.md` |
 
 Tanpa browser: `next-actions.js --shop <id>` memberi daftar aksi yang sama dari snapshot terakhir. Area tanpa snapshot disebut "data belum dikumpulkan" beserta perintahnya. Snapshot berumur > 1 hari menurunkan keyakinan aksi (×0,7 s.d. 7 hari, ×0,4 setelahnya) dan ditandai "data N hari".
 
 Pemilihan aksi (`next-actions.js`, aturan dari PLAN §5.6): **MERAH dulu** lintas tingkat, lalu KESEHATAN > STOK > MARGIN > GRATIS > SUBSIDI > PER-HASIL > BERBAYAR; di dalam tingkat skor = dampak (MERAH 5 · KUNING 3 · INFO 1) × keyakinan ÷ (biaya + usaha) × bobot tenggat (≤24 jam ×3 · ≤72 jam ×2 · ≤7 hari ×1,5). Aturan kunci: poin ≥3 → bekukan saran kampanye; stok 0 live → arsip/isi stok; sesi kampanye ≤72 jam → `kampanye.js guard` dulu (sesi Pasti Diskon/voucher puncak = default TOLAK); kampanye ≤30 hari → larang naik harga SKU; iklan berjalan + saldo 0 → saran top up hanya lewat `iklan.js preflight`; kategori susu formula → tanpa promo/iklan; temuan sepola (mis. 8 produk stok 0) digabung jadi satu aksi.
+Penggabungan & prioritas tambahan:
+- Satu aksi per **topik metrik** (mis. semua aksi chat: persentase, backlog, AI/FAQ) dan per **item_id** (variasi harga di bawah target, stok 0/variasi stok 0 satu produk). Aksi chat memuat dua angka: backlog belum dibalas + chat baru berturut yang diperlukan (`kesehatan.js pulih --target …`). Aksi **banding Star** tidak ikut topik chat (aksi sendiri, menu Pusat Banding). Laporan `analisa-toko.js` membaca data `kesehatan.js chat`/`operasional.js retur`/`kampanye.js kolektor` terbaru (≤7 hari) bila ada, untuk dua angka chat, aturan sampel kecil (<20 chat → KUNING), alasan retur dan kolom Eligible.
+- **Tahap nol**: dua aksi toko baru disematkan di #1–2; **calon** (`profil.tahap: "calon"`, belum ada snapshot): satu aksi konsultasi `toko-baru.md` §2 disematkan di #1.
+- **Stok 0** = tidak bisa dipesan (kehilangan penjualan), bobot di atas MERAH biasa; bila NFR/poin aktif ditambah risiko "±N pembatalan lagi → NFR ≥10% = 1 poin" (bila NFR sudah ≥10%: "NFR sudah ≥10% → poin pada evaluasi Senin"). 2 poin hanya bila ≥30 pesanan **tidak terselesaikan** (tafsiran kesehatan-akun.md §3.3, [cek]). KPI penjualan MERAH + SKU stok 0 dengan ≥20% omzet 30 hari → satu aksi "Penjualan turun X%: Y% omzet dari SKU stok 0", omzet hilang = penjualan 30 hari ÷ 30 × hari kosong (dari snapshot sebelumnya).
+- **Naik harga vs kampanye ≤30 hari** → "Tanya dulu: ikut kampanye?" hanya untuk SKU yang **bentrok**: ada di Nominasi Pintar aktif, atau eligible untuk minimal satu sesi (stok ≥ stok min. sesi; tidak diketahui = dianggap eligible). Verdict TAHAN → KUNING; verdict **TOLAK tetap MERAH** (dengan catatan tanya). SKU yang tidak bentrok tidak diubah.
+- **Pesanan TERLAMBAT** (dihitung LSR) = MERAH, di atas aksi harga. Tenggat aksi kirim = batas kirim (ship_by_date) paling awal; Instant = waktu pesanan + 1 jam (bila waktu pesanan terbaca).
+- Metrik 42 (Tingkat Pembatalan) gagal → aksi stok kosong/telat atur kirim (`operasional.js tenggat-kirim`); metrik 43 (Tingkat Pengembalian) → alasan retur teratas (`operasional.js retur`; alasan kosong dilewati).
 
 Penjadwalan otomatis (opsional, keputusan user): Task Scheduler/cron yang menjalankan `laporan.js harian` pada jam di atas; skill tidak memasangnya sendiri.
 
@@ -74,8 +84,8 @@ Checklist H-30, H-14, H-7, H-3, H-1, H, H+1, H+7 ada di `strategi.md` §4. Lapor
 | 7 hari setelah iklan baru dibuat | Akhir fase belajar → evaluasi pertama; setelah itu maks 1 perubahan/hari ≤20% |
 | 7 hari setelah saran "Optimasi Produk" muncul | Diterapkan otomatis bila tidak ditolak → tinjau |
 
-### 1.6 Ritme toko baru (tahap calon/nol/awal/tumbuh, [toko-baru.md](toko-baru.md) §1)
-Dipakai sampai syarat pindah di `toko-baru.md` §7 terpenuhi. Tanpa baseline: laporan memakai **ambang tahap** (pesanan ke-1/10/100, ulasan asli, kesehatan), bukan tren; "volume Star belum terpenuhi" dan "hari tanpa pesanan" tidak dijadikan alarm **hanya bila `tahapToko(...).tekan_alarm` true** (nol/awal). Toko lama yang sepi (tahap `sepi`) **tidak** memakai ritme ini: tetap ritme normal §1.1–1.5 dengan alarm penuh + diagnosa penurunan `strategi.md` §2.
+### 1.6 Ritme toko baru (tahap calon/nol/awal, [toko-baru.md](toko-baru.md) §1)
+Dipakai untuk tahap **calon/nol/awal** (agenda `laporan.js` memakai daftar yang sama). Tahap **tumbuh** (10–100 pesanan, sudah ada baseline) memakai ritme normal §1.1–1.5 dengan playbook `toko-baru.md` §4, sampai syarat pindah di `toko-baru.md` §7 terpenuhi; baris "Pesanan ke-10" dst. di tabel ini adalah peralihannya. Tanpa baseline: laporan memakai **ambang tahap** (pesanan ke-1/10/100, ulasan asli, kesehatan), bukan tren; "volume Star belum terpenuhi" dan "hari tanpa pesanan" tidak dijadikan alarm **hanya bila `tahapToko(...).tekan_alarm` true** (nol/awal). Toko lama yang sepi (tahap `sepi`) **tidak** memakai ritme ini: tetap ritme normal §1.1–1.5 dengan alarm penuh + diagnosa penurunan `strategi.md` §2.
 | Kapan | Isi |
 |---|---|
 | Calon penjual | Tanpa jadwal & tanpa browser: konsultasi `toko-baru.md` §2 (kategori, `harga.js`, program). Mulai ritme di bawah setelah toko login |

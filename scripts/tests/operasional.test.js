@@ -27,27 +27,29 @@ test('ekstrakPesanan: hanya field tenggat, data pembeli dibuang', () => {
   assert.ok(!/order_sn|phone|name|address/.test(JSON.stringify(L)));
 });
 
-test('nilaiTenggat: MERAH < 2 jam sebelum batal otomatis, KUNING terlambat/<6 jam, Instant belum cetak', () => {
+test('nilaiTenggat: MERAH terlambat & < 2 jam sebelum batal otomatis, KUNING <6 jam, Instant belum cetak', () => {
   const P = [
     { order_id: 1, tahap: 'proses', ship_by_date: S('2026-12-10T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-11T11:30:00+07:00') }, // 1,5 jam lagi batal
     { order_id: 2, tahap: 'proses', ship_by_date: S('2026-12-10T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-12T23:59:00+07:00') }, // terlambat
     { order_id: 3, tahap: 'proses', ship_by_date: S('2026-12-11T14:00:00+07:00'), acl1_arrange_ship_date: S('2026-12-13T23:59:00+07:00') },       // < 6 jam
     { order_id: 4, tahap: 'proses', ship_by_date: S('2026-12-12T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-14T23:59:00+07:00') }, // > 24 jam
     { order_id: 5, tahap: 'proses', ship_by_date: S('2026-12-09T23:59:00+07:00'), auto_cancel_arrange_ship_date: S('2026-12-11T08:00:00+07:00') }, // lewat batas batal
-    { order_id: 6, tahap: 'diproses', ship_by_date: S('2026-12-10T23:59:00+07:00'), acl2_3pl_ack_date: S('2026-12-11T20:00:00+07:00') },          // kurir belum terima < 24 jam
+    { order_id: 6, tahap: 'diproses', ship_by_date: S('2026-12-11T23:59:00+07:00'), acl2_3pl_ack_date: S('2026-12-11T20:00:00+07:00') },          // kurir belum terima < 24 jam
+    { order_id: 9, tahap: 'diproses', ship_by_date: S('2026-12-10T23:59:00+07:00'), acl2_3pl_ack_date: S('2026-12-12T20:00:00+07:00') },          // sudah diatur tapi batas kirim lewat = tetap TERLAMBAT
     { order_id: 7, tahap: 'diproses', ship_by_date: S('2026-12-11T23:59:00+07:00'), acl2_3pl_ack_date: S('2026-12-13T23:59:00+07:00') },
   ];
   const o = O.nilaiTenggat(P, { sekarang: now });
   const by = Object.fromEntries(o.pesanan.map(r => [r.order_id, r]));
   assert.equal(by[1].level, 'MERAH'); assert.equal(by[1].sisa_jam_batal, 1.5); assert.match(by[1].aksi, /SEKARANG/);
   assert.equal(by[5].level, 'MERAH'); assert.match(by[5].aksi, /lewat batas batal/);
-  assert.equal(by[2].level, 'KUNING'); assert.equal(by[2].kategori, 'TERLAMBAT');
+  assert.equal(by[2].level, 'MERAH'); assert.equal(by[2].kategori, 'TERLAMBAT'); // ritme-kerja §2.1: lewat batas kirim = MERAH
   assert.equal(by[3].level, 'KUNING'); assert.equal(by[3].kategori, '<6 jam');
   assert.equal(by[4].level, 'HIJAU'); assert.equal(by[4].kategori, '>24 jam');
   assert.equal(by[6].level, 'KUNING'); assert.equal(by[6].kategori, '<24 jam');
+  assert.equal(by[9].level, 'MERAH'); assert.equal(by[9].kategori, 'TERLAMBAT');
   assert.equal(by[7].level, 'HIJAU'); assert.equal(by[7].kategori, '>24 jam'); // sudah diatur: acuan = batas kurir terima
   assert.equal(o.pesanan[0].level, 'MERAH');
-  assert.equal(o.level, 'MERAH'); ada(o, 'MERAH', /2 pesanan < 2 jam/); ada(o, 'KUNING', /lewat batas kirim/);
+  assert.equal(o.level, 'MERAH'); ada(o, 'MERAH', /2 pesanan < 2 jam/); ada(o, 'MERAH', /lewat batas kirim/);
   const i = O.nilaiTenggat([], { instantBelumCetak: 2 });
   assert.equal(i.level, 'MERAH'); ada(i, 'MERAH', /Instant belum dicetak/);
   assert.equal(O.nilaiTenggat([]).level, 'HIJAU');
@@ -131,10 +133,10 @@ test('nilaiTenggat 2 gudang: per_gudang, alasan menyebut gudang, Dikelola Shopee
   ];
   const o = O.nilaiTenggat(P, { sekarang: now, multiGudang: true });
   assert.deepEqual(o.per_gudang.GA, { jumlah: 2, level: 'MERAH', merah: 1, terlambat: 1 });
-  assert.deepEqual(o.per_gudang.GB, { jumlah: 2, level: 'KUNING', merah: 0, terlambat: 1 });
+  assert.deepEqual(o.per_gudang.GB, { jumlah: 2, level: 'MERAH', merah: 1, terlambat: 1 });
   const by = Object.fromEntries(o.pesanan.map(r => [r.order_id, r]));
   assert.equal(by[14].level, 'HIJAU'); assert.equal(by[14].dikelola_shopee, true); assert.match(by[14].aksi, /gudang Shopee/);
-  ada(o, 'MERAH', /^1 pesanan < 2 jam.*gudang GA: 1\)/); ada(o, 'KUNING', /gudang GA: 1, gudang GB: 1/);
+  ada(o, 'MERAH', /^1 pesanan < 2 jam.*gudang GA: 1\)/); ada(o, 'MERAH', /lewat batas kirim.*gudang GA: 1, gudang GB: 1/);
   assert.equal(O.nilaiTenggat(P.slice(0, 1), { sekarang: now, multiGudang: true }).per_gudang, null); // 1 gudang: perilaku lama
   // Toko tidak terdeteksi Multi-Gudang: id lokasi (mungkin salah tangkap) tidak memecah alarm.
   const satu = O.nilaiTenggat(P, { sekarang: now });

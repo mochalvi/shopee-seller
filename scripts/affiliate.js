@@ -13,9 +13,16 @@ const BANTUAN = `Affiliate (AMS) & konten Live/Video.
 
   node affiliate.js komisi --harga <Rp/pcs> --tarif <%> [--tl <% pesanan tidak langsung>] [--qty 1] [--diskon <Rp/pcs>]
         [--voucher <Rp/pesanan> [--voucher-shopee]] [--hpp <Rp/pcs> | --target <Rp bersih/pcs>] [--mcn 10,15,20 (desimal pakai titik)] [--rek-min <%>]
+        [--laba-min <15% | 7,5 | Rp5000 | 5.000>]  laba minimum per pcs di atas HPP (% harga jual atau Rp). Persen: "15%" atau
+                                   desimal 7,5/7.5; bulat < 100 tanpa tanda = persen. Rupiah: "Rp…", ribuan 5.000, atau >= 1000.
+                                   Bulat 100–999 tanpa tanda = ambigu (error, tulis "Rp500").
+        Dengan --kategori: --rek-min default = patokan edu 11241 [cek]. Dengan --kategori + --hpp (tanpa --laba-min): tarif maks
+                                   aman dari batas bawah margin kategori (sebelum komisi) dicetak sebagai CATATAN informasi saja,
+                                   tidak mengubah keputusan. Kategori tanpa angka margin (mis. aksesoris HP "Tinggi") = tanpa patokan.
         + opsi biaya harga.js: --admin <%> | --kategori "L1 > L2 > L3"  --gox [--gox-grup A..H] [--ukuran khusus]
           --promo-xtra | --promo-xtra-plus  --mall --pph22 --umk --iklan-gox --kanal live|video
-        -> komisi/pcs (+PPN 11%), bersih sebelum/sesudah, tarif maks (impas terhadap HPP/target), harga baru agar bersih tetap,
+        -> komisi/pcs (+PPN 11%), bersih sebelum/sesudah, tarif maks IMPAS (laba 0 terhadap HPP/target) dan tarif maks AMAN
+           (laba >= laba minimum), harga baru agar bersih tetap,
            kelayakan Promo MCN (tarif min promo <= tarif maks)
   node affiliate.js status   --port <p> --shop <shop_id> [--tarif-maks <%>]   kolektor -> shopee-data/<shop>/affiliate/<tgl>.json
   node affiliate.js konversi --port <p> --shop <shop_id> [--hari 30] [--sampai YYYY-MM-DD]   (rentang <= 30 hari; tanpa nama/username affiliate)
@@ -45,26 +52,84 @@ function hargaTetap(o, bersihAwal) {
   return null;
 }
 
-// o: { harga, qty, komp, diskon, voucher, cofundPorsi, tarif, tl, hpp | target, mcn:[%], rekMin }
+// Patokan bila --kategori diberikan (keyakinan rendah, [cek]). laba = batas bawah "Margin tipikal" references/kategori.md §1
+// (laba SEBELUM iklan/komisi, % harga jual) -> hanya PATOKAN INFORMATIF (catatan), tidak mengubah keputusan; null bila dokumen
+// tidak memberi angka ("Tinggi"/"Sedang"/"Bervariasi"). "Tipis" = 5% [cek]. rek = batas bawah patokan tarif edu 11241
+// (FMCG/kebutuhan harian 8–10% · fashion 8–10% · lifestyle 6–8% · elektronik 2–4%, aksesoris 4–6%).
+const PATOKAN_KATEGORI = [
+  { l1: /^(Pakaian Wanita|Pakaian Pria|Fashion Muslim|Fashion Bayi & Anak|Sepatu Pria|Sepatu Wanita|Tas Pria|Tas Wanita|Aksesoris Fashion|Jam Tangan|Koper & Tas Travel)$/i, grup: 'fashion', laba: 18, rek: 8 },
+  { l1: /^(Makanan & Minuman|Ibu & Bayi|Kesehatan)$/i, grup: 'FMCG/kebutuhan harian', laba: 5, rek: 8 },
+  { l1: /^Perawatan & Kecantikan$/i, grup: 'kecantikan (lifestyle)', laba: 15, rek: 6 },
+  { l1: /^Perlengkapan Rumah$/i, l2: /^(Perlengkapan Dapur|Peralatan Makan)$/i, grup: 'rumah tangga – dapur & makan (lifestyle)', laba: 12, rek: 6 },
+  { l1: /^Perlengkapan Rumah$/i, l2: /^Perawatan Rumah$/i, grup: 'rumah tangga – perawatan rumah (lifestyle)', laba: 5, rek: 6 },
+  { l1: /^Perlengkapan Rumah$/i, grup: 'rumah tangga (lifestyle)', laba: null, rek: 6 },
+  { l1: /^Handphone & Aksesoris$/i, l2: /^Aksesoris/i, grup: 'aksesoris elektronik', laba: null, rek: 4 },
+  { l1: /^(Handphone & Aksesoris|Elektronik|Komputer & Aksesoris|Kamera & Drone|Audio|Gaming & Konsol)$/i, grup: 'elektronik', laba: 5, rek: 2 },
+];
+const PATOKAN_LAIN = { grup: 'lifestyle/lainnya', laba: null, rek: 6 };
+function patokanKategori(kat) {
+  const [l1 = '', l2 = ''] = String(kat || '').split('>').map(x => x.trim());
+  if (!l1) return null;
+  const p = PATOKAN_KATEGORI.find(x => x.l1.test(l1) && (!x.l2 || x.l2.test(l2))) || PATOKAN_LAIN;
+  return { grup: p.grup, laba_min_pct: p.laba, rek_min: p.rek, sumber: 'kategori.md §1 (margin sebelum komisi, sekunder) & edu 11241 (tarif) — patokan [cek]' };
+}
+// Persen: "15%", atau desimal "7.5"/"7,5" (titik/koma desimal, sama dengan harga.js). Rupiah: "Rp5000", "5.000"/"5,000" (ribuan),
+// atau bulat >= 1000. Bulat < 100 tanpa tanda = persen. Bulat 100–999 tanpa tanda = ambigu -> error (tulis "Rp500").
+function bacaLabaMin(v) {
+  if (v == null || v === true || v === '') return undefined;
+  const s = String(v).trim().replace(/\s/g, '');
+  const pctOk = n => { if (!(n >= 0 && n < 100)) throw new Error(`--laba-min persen tidak valid: "${v}" (0 sampai < 100)`); return { pct: n }; };
+  if (/%$/.test(s)) return pctOk(Number(s.slice(0, -1).replace(',', '.')));
+  if (/^rp/i.test(s)) { const n = Number(s.slice(2).replace(/[.,]/g, '')); if (!(n >= 0)) throw new Error(`--laba-min tidak valid: "${v}"`); return { rp: n }; }
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return { rp: Number(s.replace(/[.,]/g, '')) };
+  if (/^\d+[.,]\d+$/.test(s)) return pctOk(Number(s.replace(',', '.')));
+  if (!/^\d+$/.test(s)) throw new Error(`--laba-min tidak valid: "${v}" (pakai 15%, 7,5 atau Rp5000)`);
+  const n = Number(s);
+  if (n < 100) return { pct: n };
+  if (n < 1000) throw new Error(`--laba-min "${v}" ambigu: persen harus < 100; tulis "Rp${n}" bila maksudnya Rupiah.`);
+  return { rp: n };
+}
+
+// o: { harga, qty, komp, diskon, voucher, cofundPorsi, tarif, tl, hpp | target, mcn:[%], rekMin, labaMin: {pct}|{rp} }
 function kalkulator(o) {
   const { tarif, tl = 0 } = o, dasar = { harga: o.harga, qty: o.qty || 1, komp: o.komp, diskon: o.diskon || 0, voucher: o.voucher || 0, cofundPorsi: o.cofundPorsi };
   const t0 = f.tumpuk({ ...dasar, amsPct: 0 }), t1 = f.tumpuk({ ...dasar, amsPct: tarif, amsTL: tl });
   const km = komisiRp({ bayar: t0.bayar_per_pcs, tarif, tl });
-  const patokan = o.hpp ?? o.target ?? null, alasan = [], peringatan = [];
-  const tarifMaks = patokan != null ? f.amsMaks({ ...dasar, amsTL: tl, target: patokan }) : null;
+  const patokan = o.hpp ?? o.target ?? null, alasan = [], peringatan = [], catatan = [];
+  // f.amsMaks dijepit ke 0: bila bersih tanpa komisi pun < patokan, tidak ada tarif yang layak (null, bukan 0%).
+  const maks = tgt => (t0.bersih < tgt ? null : f.amsMaks({ ...dasar, amsTL: tl, target: tgt }));
+  const tarifMaks = patokan != null ? maks(patokan) : null;
+  if (patokan != null && tarifMaks == null) alasan.push(`Bersih tanpa komisi ${f.rp(t0.bersih)} sudah < ${o.hpp != null ? 'HPP' : 'target'} ${f.rp(patokan)}: tidak ada tarif yang impas (tarif maks: tidak ada).`);
   const out = { harga: o.harga, bayar_per_pcs: r2(t0.bayar_per_pcs), tarif, tl, faktor: km.faktor,
     komisi: { sebelum_ppn: r2(km.sebelum_ppn), ppn: r2(km.ppn), total: km.total, pct_harga: r2(km.total / o.harga * 100) },
     bersih_tanpa_komisi: t0.bersih, bersih_dengan_komisi: t1.bersih, patokan, patokan_jenis: o.hpp != null ? 'hpp' : o.target != null ? 'target' : null,
     laba_setelah_komisi: patokan != null ? t1.bersih - patokan : null, tarif_maks: tarifMaks, harga_tetap: hargaTetap({ ...dasar, amsPct: tarif, amsTL: tl }, t0.bersih) };
+  // Tarif maks AMAN: sisakan laba minimum di atas HPP (impas != aman). Dengan --target saja, target dianggap sudah memuat laba.
+  // Laba min dari user -> peringatan (memengaruhi keputusan). Dari patokan kategori -> catatan saja (informasi, keputusan tetap).
+  if (o.labaMin) {
+    const dariUser = !o.labaMinSumber || o.labaMinSumber === 'user', warn = dariUser ? peringatan : catatan;
+    const labaRp = o.labaMin.pct != null ? Math.round(o.harga * o.labaMin.pct / 100) : o.labaMin.rp;
+    const dasarAman = o.hpp != null ? o.hpp + labaRp : o.target ?? null;
+    out.laba_min = { ...o.labaMin, rp: labaRp, sumber: o.labaMinSumber || 'user' };
+    out.tarif_maks_aman = dasarAman != null ? maks(dasarAman) : null;
+    if (dasarAman == null) catatan.push('--laba-min butuh --hpp (atau --target) untuk tarif maks aman.');
+    else if (o.hpp == null) catatan.push('Tanpa --hpp, tarif maks aman = tarif maks terhadap target (target dianggap sudah memuat laba).');
+    if (dasarAman != null && out.tarif_maks_aman == null && tarifMaks != null)
+      warn.push(`Tarif maks aman: tidak ada. Bersih tanpa komisi ${f.rp(t0.bersih)} < ${o.hpp != null ? 'HPP + laba minimum' : 'target'} ${f.rp(dasarAman)}: laba minimum tidak tercapai bahkan di tarif 0%.`);
+    if (out.tarif_maks_aman != null && tarif > out.tarif_maks_aman && !(tarifMaks != null && tarif > tarifMaks))
+      warn.push(`Tarif ${tarif}% > tarif maks aman ${out.tarif_maks_aman}%: laba per pesanan affiliate < laba minimum ${f.rp(labaRp)}/pcs (masih di atas impas ${tarifMaks}%).`);
+    if (o.rekMin != null && out.tarif_maks_aman != null && out.tarif_maks_aman < o.rekMin && !(tarifMaks != null && tarifMaks < o.rekMin))
+      warn.push(`Tarif maks aman ${out.tarif_maks_aman}% < rekomendasi minimum ${o.rekMin}%: AMS hanya kompetitif dengan mengorbankan laba minimum.`);
+  }
   if (tarif > CAP) alasan.push(`Tarif ${tarif}% di atas batas sistem ${CAP}% (config/ams).`);
   if (tarif > CAP_PERINGATAN) peringatan.push(`Tarif > ${CAP_PERINGATAN}%: Seller Centre menampilkan peringatan; pastikan memang disengaja.`);
   if (tarif < MIN_TOKO) peringatan.push(`Tarif < ${MIN_TOKO}%: di bawah minimum komisi level toko.`);
   if (tarifMaks != null && tarif > tarifMaks) alasan.push(`Tarif ${tarif}% > tarif maks ${tarifMaks}%: setiap pesanan affiliate membuat bersih < ${o.hpp != null ? 'HPP' : 'target'}.`);
   if (o.rekMin != null && tarif < o.rekMin) peringatan.push(`Tarif ${tarif}% < rekomendasi minimum kategori ${o.rekMin}%: affiliate cenderung tidak tertarik.`);
   if (o.rekMin != null && tarifMaks != null && tarifMaks < o.rekMin) peringatan.push(`Tarif maks ${tarifMaks}% < rekomendasi minimum ${o.rekMin}%: AMS sulit kompetitif di harga ini; pertimbangkan harga kanal affiliate (harga_tetap) atau paket bernilai lebih tinggi.`);
-  out.mcn = arr(o.mcn).map(t => ({ tarif_min: t, layak: tarifMaks != null ? t <= tarifMaks : null }));
+  out.mcn = arr(o.mcn).map(t => ({ tarif_min: t, layak: tarifMaks != null ? t <= tarifMaks : patokan != null ? false : null }));
   out.keputusan = alasan.length ? 'TIDAK LAYAK' : peringatan.length ? 'PERINGATAN' : 'LAYAK';
-  return { ...out, alasan, peringatan };
+  return { ...out, alasan, peringatan, catatan };
 }
 
 // ---------- Kolektor (C21–C23) ----------
@@ -274,7 +339,7 @@ function analisaKonten(D = {}) {
     saran, error: D._error || {} };
 }
 
-module.exports = { PPN, CAP, Q, gqlBody, komisiRp, kalkulator, hargaTetap, rentang, kumpulStatus, analisaStatus, barisKonversi, agregatKonversi, kumpulKonversi, kumpulKonten, analisaKonten };
+module.exports = { PPN, CAP, Q, gqlBody, komisiRp, kalkulator, patokanKategori, bacaLabaMin, hargaTetap, rentang, kumpulStatus, analisaStatus, barisKonversi, agregatKonversi, kumpulKonversi, kumpulKonten, analisaKonten };
 
 // ================= CLI =================
 if (require.main !== module) return;
@@ -328,14 +393,20 @@ c.main(async () => {
   if (cmd === 'komisi') {
     const harga = rpNum(a.harga), tarif = des(a.tarif);
     if (!(harga > 0) || !(tarif >= 0)) throw new Error('Wajib --harga <Rp/pcs> dan --tarif <%>.');
-    const o = kalkulator({ harga, tarif, tl: des(a.tl) ?? 0, qty: Number(a.qty) || 1, diskon: rpNum(a.diskon) ?? 0, voucher: rpNum(a.voucher) ?? 0, cofundPorsi: a['voucher-shopee'] ? 0 : undefined,
-      komp: f.komponen(opsiBiaya()), hpp: rpNum(a.hpp), target: rpNum(a.target), rekMin: des(a['rek-min']), mcn: ada(a.mcn) ? String(a.mcn).split(/[,;\s]+/).map(Number).filter(x => x >= 0) : [] });
+    const pk = ada(a.kategori) ? patokanKategori(a.kategori) : null;
+    // Default laba min kategori hanya dengan --hpp (tanpa HPP tidak ada dasar laba) dan hanya sebagai patokan informatif.
+    const pkLaba = pk && pk.laba_min_pct != null && rpNum(a.hpp) != null ? { pct: pk.laba_min_pct } : undefined;
+    const labaMin = bacaLabaMin(a['laba-min']) ?? pkLaba;
+    const o = kalkulator({ labaMin, labaMinSumber: ada(a['laba-min']) ? 'user' : pkLaba ? `patokan kategori ${pk.grup} (informasi, tidak memengaruhi keputusan): ${pk.sumber}` : undefined,
+      rekMin: des(a['rek-min']) ?? pk?.rek_min, harga, tarif, tl: des(a.tl) ?? 0, qty: Number(a.qty) || 1, diskon: rpNum(a.diskon) ?? 0, voucher: rpNum(a.voucher) ?? 0, cofundPorsi: a['voucher-shopee'] ? 0 : undefined,
+      komp: f.komponen(opsiBiaya()), hpp: rpNum(a.hpp), target: rpNum(a.target), mcn: ada(a.mcn) ? String(a.mcn).split(/[,;\s]+/).map(Number).filter(x => x >= 0) : [] });
     cetak(o, x => [`Harga ${rp(x.harga)} · dibayar pembeli/pcs ${rp(x.bayar_per_pcs)} · tarif ${x.tarif}% (tidak langsung ${x.tl}%, faktor ${x.faktor})`,
       `Komisi/pcs ${rp(x.komisi.sebelum_ppn)} + PPN ${rp(x.komisi.ppn)} = ${rp(x.komisi.total)} (${x.komisi.pct_harga}% harga)`,
       `Bersih/pcs: tanpa komisi ${rp(x.bersih_tanpa_komisi)} -> dengan komisi ${rp(x.bersih_dengan_komisi)}${x.patokan != null ? ` · laba vs ${x.patokan_jenis} ${rp(x.laba_setelah_komisi)}` : ''}`,
-      x.tarif_maks != null ? `Tarif maks (impas terhadap ${x.patokan_jenis}): ${x.tarif_maks}%` : 'Beri --hpp atau --target untuk tarif maks.',
+      x.patokan != null ? `Tarif maks impas (laba 0 terhadap ${x.patokan_jenis}): ${x.tarif_maks ?? 'tidak ada'}${x.tarif_maks != null ? '%' : ''}${x.laba_min ? ` · tarif maks AMAN (laba >= ${rp(x.laba_min.rp)}/pcs${x.laba_min.pct != null ? ` = ${x.laba_min.pct}% harga` : ''}): ${x.tarif_maks_aman != null ? x.tarif_maks_aman + '%' : 'tidak ada'}` : ''}` : 'Beri --hpp atau --target untuk tarif maks.',
+      ...(x.laba_min ? [`Laba minimum: ${x.laba_min.sumber}`] : []),
       `Harga agar bersih tetap: ${rp(x.harga_tetap)}`, ...x.mcn.map(m => `Promo MCN tarif min ${m.tarif_min}%: ${m.layak == null ? '?' : m.layak ? 'layak' : 'TIDAK layak'}`),
-      `Keputusan: ${x.keputusan}`, ...daftar(x)].join('\n'));
+      `Keputusan: ${x.keputusan}`, ...daftar(x), ...(x.catatan || []).map(s => '- Catatan: ' + s)].join('\n'));
     process.exitCode = o.keputusan === 'LAYAK' ? 0 : 2; return;
   }
   if (cmd === 'status') {

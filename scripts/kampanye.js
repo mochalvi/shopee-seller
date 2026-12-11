@@ -12,15 +12,18 @@ const L = require('./price-ledger');
 const BANTUAN = `Kampanye Shopee (semua baca-saja; nominasi/daftar tetap dilakukan user di UI).
 
   node kampanye.js kolektor --port <p> --shop <id> [--horizon 14] [--detail 12]   -> shopee-data/<shop>/kampanye/<tgl>.json
-  node kampanye.js tenggat  --shop <id> [--horizon 14] [--sekarang <ISO>] [--file <snapshot>]   exit 2 bila ada MERAH
+  node kampanye.js tenggat  --shop <id> [--horizon 14] [--sekarang <YYYY-MM-DD[THH:mm] WIB | ISO>] [--file <snapshot>]   exit 2 bila ada MERAH
   node kampanye.js guard    --shop <id> [--sesi <session_id>] [--model <item:model>] [--harga <Rp promo>] [--stok-promo <n>]
-        [--voucher-pct <%> --voucher-maks <Rp> --min-belanja <Rp>] [--anggaran <Rp>] [--usulan <file.json>] [--berisiko]
-        IKUT/TOLAK/TANYA per SKU × sesi (target & qty dari profil.json, patokan dari ledger price-ledger.js).
+        [--voucher-pct <%> --voucher-maks <Rp> --min-belanja <Rp>] [--anggaran <Rp>] [--usulan <file.json>] [--berisiko] [--sekarang <tgl>]
+        IKUT/TOLAK/TANYA per SKU × sesi + ringkasan per item (target & qty dari profil.json, patokan dari ledger price-ledger.js).
+        Urutan: margin dulu (bersih < target = TOLAK walau ledger belum lengkap; ledger < jendela -> batas atas = harga − 1 [cek]),
+        lalu syarat harga sesi; TANYA hanya bila belum bisa dipastikan. Exit 2 bila ada TOLAK/TAHAN/TANYA.
   node kampanye.js pola     --shop <id> [--port <p>]       riwayat sesi berakhir -> pola & prediksi bulan depan
-  node kampanye.js ght      --shop <id> [--port <p>]       Garansi Harga Terbaik: must-win vs bersih, stok saran
-  node kampanye.js nominasi-pintar --shop <id> --port <p>  rekam halaman Nominasi Pintar; tandai floor/hard-check rugi
+  node kampanye.js ght      --shop <id> [--port <p>]       Garansi Harga Terbaik: must-win vs bersih, stok saran. Exit 2 bila PERINGATAN/TOLAK
+  node kampanye.js nominasi-pintar --shop <id> (--port <p> | --file <snapshot.json | rekaman.json>)
+        rekam/baca Nominasi Pintar; tandai floor/hard-check rugi. Tanpa --port & --file = snapshot nominasi-pintar terbaru. Exit 2 bila RUGI
   node kampanye.js fs-slots --shop <id> [--port <p>] [--hari 3]   sesi FS Toko + kriteria + harga maks per SKU
-  Dengan --port = ambil data baru dulu (jeda >= 3 dtk, maks ±40 request). Semua: --json.`;
+  Dengan --port = ambil data baru dulu (jeda >= 3 dtk, maks ±40 request). Semua: --json. Exit 1 = error input.`;
 
 const JAM = 3600, HARI = 86400;
 const arr = x => (Array.isArray(x) ? x : []);
@@ -186,24 +189,32 @@ function guardSku({ sesi: s, sku, riwayat, toko = {}, harga, stokPromo, voucher,
   const pk = jenis.length ? L.patokan(riwayat || [], tanggal) : null;
   o.patokan = pk && Object.fromEntries(jenis.map(j => [j, pk[j]]));
   if (s.tipe === 'produk') {
-    const batas = [];
-    if (s.teks.selisih_ragu && !s.aturan.diskon_min) return putus('TANYA', 'S&K menyebut selisih % dari patokan tetapi angkanya tak terbaca: baca S&K sesi dan isi --harga manual');
+    // 1) batas atas harga: patokan ledger lengkap; patokan belum lengkap (ledger < jendela) -> sementara harga sekarang − 1 [cek]
+    const batas = [], kurang = [];
     for (const j of jenis) {
-      if (pk[j] == null || !pk.lengkap[j]) return putus('TANYA', `patokan ${j} tidak bisa dihitung: ledger baru ${pk.hari_data} hari (jalankan price-ledger.js bangun tiap hari)`);
+      if (pk[j] == null || !pk.lengkap[j]) { kurang.push(j); continue; }
       batas.push(Math.floor(pk[j] * (1 - (s.teks.selisih_pct || 0) / 100)) - 1);
     }
+    if (kurang.length) { batas.push(sku.harga - 1); o.harga_maks_sementara = true; }
     if (!s.teks.patokan.length && s.aturan.cek_harga) alasan.push('sesi punya cek harga server; patokan tak disebut di S&K -> pakai terendah 30 hari (konservatif) [cek]');
     if (s.aturan.diskon_min) batas.push(Math.floor(sku.harga * (1 - s.aturan.diskon_min / 100)));
     o.harga_maks = batas.length ? Math.min(...batas) : sku.harga;
     const hargaMin = s.aturan.diskon_max ? Math.ceil(sku.harga * (1 - s.aturan.diskon_max / 100)) : 0;
     const h = harga ?? o.harga_maks;
-    if (h > o.harga_maks) return putus('TOLAK', `harga usulan ${h} > harga maks ${o.harga_maks} (patokan/diskon min): kemungkinan ditolak Shopee`);
-    if (h < hargaMin) return putus('TOLAK', `harga ${h} < batas diskon maks sesi (${hargaMin})`);
+    // 2) cek margin DULU dan terpisah: bersih < target -> TOLAK walau ledger belum lengkap.
     // co-fund produk: penjual hanya menanggung porsinya (absorbed_by 2); selain itu diskon penuh ditanggung penjual.
     const porsi = s.absorbed_by === 2 && s.co_fund?.seller_pct != null ? s.co_fund.seller_pct / 100 : 1;
     if (porsi < 1) alasan.push(`co-fund: penjual menanggung ${s.co_fund.seller_pct}% diskon`);
     o.harga_dipakai = h;
     o.bersih = f.hitung({ harga: sku.harga, qty: sku.qty, diskon: (sku.harga - h) * porsi, komp: sku.komp }).bersih;
+    const catLedger = kurang.length ? `ledger <30 hari: patokan ${kurang.join('/')} belum lengkap (${pk.hari_data} hari), batas atas sementara = harga sekarang − 1 [cek]` : null;
+    if (o.bersih < sku.target - 0.5) return putus('TOLAK', `bersih ${o.bersih} < target ${sku.target} pada harga ${h}${harga == null ? ' (batas atas)' : ''}` + (catLedger ? `; ${catLedger}` : ''));
+    // 3) syarat harga sesi
+    if (h > o.harga_maks) return putus('TOLAK', `harga usulan ${h} > harga maks ${o.harga_maks} (patokan/diskon min): kemungkinan ditolak Shopee`);
+    if (h < hargaMin) return putus('TOLAK', `harga ${h} < batas diskon maks sesi (${hargaMin})`);
+    if (s.teks.selisih_ragu && !s.aturan.diskon_min) return putus('TANYA', 'S&K menyebut selisih % dari patokan tetapi angkanya tak terbaca: baca S&K sesi dan isi --harga manual');
+    // 4) TANYA hanya bila margin lolos tetapi patokan belum bisa dipastikan
+    if (kurang.length) return putus('TANYA', `patokan ${kurang.join('/')} tidak bisa dihitung: ledger baru ${pk.hari_data} hari (jalankan price-ledger.js bangun tiap hari). Bersih ${o.bersih} >= target pada ${h}; cek harga patokan di UI lalu ulang dengan --harga [cek]`);
   } else {
     const skema = voucher ? [voucher] : arr(s.co_fund?.skema);
     if (!skema.length) return putus('TANYA', 'isi --voucher-pct/--voucher-maks/--min-belanja untuk sesi voucher');
@@ -228,6 +239,28 @@ function guardSku({ sesi: s, sku, riwayat, toko = {}, harga, stokPromo, voucher,
   if (berisiko(s) && !izinBerisiko) return putus('TOLAK', `label berisiko (${s.label || s.tipe}): default TOLAK walau bersih ${o.bersih} >= target; ulang dengan --berisiko bila user setuju`);
   if (s.tipe === 'voucher' && s.teks.bisa_batal === false) return putus('TANYA', `bersih ${o.bersih} >= target, tetapi voucher tidak bisa dibatalkan: butuh persetujuan eksplisit user`);
   return putus('IKUT', `bersih ${o.bersih} >= target ${sku.target}` + (harga == null && s.tipe === 'produk' ? ` pada harga maks ${o.harga_maks}` : ''));
+}
+
+// Ringkasan per item: nama + jumlah IKUT/TANYA/TOLAK lintas sesi (urut: paling banyak TOLAK dulu).
+function ringkasGuard(rows, peta = {}) {
+  const m = new Map();
+  for (const r of rows) {
+    const key = r.model ?? '?', x = m.get(key) || m.set(key, { model: key, nama: peta[key]?.nama ?? null, IKUT: 0, TANYA: 0, TOLAK: 0, TAHAN: 0 }).get(key);
+    x[r.keputusan] = (x[r.keputusan] || 0) + 1;
+  }
+  return [...m.values()].sort((a, b) => b.TOLAK - a.TOLAK || b.TANYA - a.TANYA || String(a.model).localeCompare(String(b.model)));
+}
+// Exit guard: 2 bila ada TOLAK/TAHAN/TANYA (agen wajib membaca alasan sebelum lanjut), selain itu 0.
+const exitGuard = rows => (rows.some(r => ['TOLAK', 'TAHAN', 'TANYA'].includes(r.keputusan)) ? 2 : 0);
+// --sekarang: ISO lengkap, 'YYYY-MM-DD', atau 'YYYY-MM-DD[T ]HH:mm' tanpa zona (= WIB). Kembalikan epoch detik.
+function parseSekarang(v) {
+  if (v == null || v === true) return Date.now() / 1000;
+  let t = String(v).trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) t += 'T00:00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t)) t += '+07:00';
+  const ms = Date.parse(t);
+  if (!Number.isFinite(ms)) throw new Error(`--sekarang tidak valid: "${v}" (pakai YYYY-MM-DD, YYYY-MM-DDTHH:mm WIB, atau ISO)`);
+  return ms / 1000;
 }
 
 // ---------- C11: pola jadwal ----------
@@ -295,14 +328,15 @@ function ght(models, petaSku, sebelumnya = []) {
 
 // ---------- C13: Nominasi Pintar (dari rekaman XHR halaman) ----------
 function nominasiBaris(responses) {
-  const rows = [], meta = { toggle: null, total: null, kontrak: null, log: 0 };
+  const rows = [], meta = { toggle: null, total: null, kontrak: null, sign_contract_type: null, log: 0 };
   const jalan = (o, ctx) => {
     if (Array.isArray(o)) return o.forEach(x => jalan(x, ctx));
     if (!o || typeof o !== 'object') return;
     const c2 = { item_id: o.item_id ?? ctx.item_id, model_id: o.model_id ?? ctx.model_id, harga: o.current_price ?? o.price ?? o.model_price ?? o.original_price ?? ctx.harga, nama: o.item_name ?? o.product_name ?? ctx.nama };
     if ('p0_hard_check_price' in o || 'p0_floor_price' in o) {
       const n = v => k.rp100k(v) || null;
-      rows.push({ key: L.kunci(c2.item_id, c2.model_id), nama: c2.nama ?? null, harga_kini: n(c2.harga), floor: n(o.p0_floor_price), hard_check: n(o.p0_hard_check_price), harga_promo_terbaik: n(o.best_promo_price ?? o.promo_price ?? o.p0_price) });
+      rows.push({ key: L.kunci(c2.item_id, c2.model_id), item_id: c2.item_id ?? null, model_id: c2.model_id ?? null, nama: c2.nama ?? null, harga_kini: n(c2.harga), floor: n(o.p0_floor_price), hard_check: n(o.p0_hard_check_price),
+        p0_floor_price: n(o.p0_floor_price), p0_hard_check_price: n(o.p0_hard_check_price), harga_promo_terbaik: n(o.best_promo_price ?? o.promo_price ?? o.p0_price), aktif: o.status ?? o.toggle ?? o.is_enabled ?? null });
       return;
     }
     Object.values(o).forEach(v => jalan(v, c2));
@@ -310,7 +344,7 @@ function nominasiBaris(responses) {
   for (const r of responses) {
     const d = r.json?.data;
     if (/get_auto_nomination_toggle/.test(r.url)) meta.toggle = d?.toggle ?? null;
-    if (/get_auto_nomination_list/.test(r.url)) { meta.total = d?.page_info?.total_count ?? meta.total; meta.kontrak = d?.sign_contract_type ?? meta.kontrak; jalan(d, {}); }
+    if (/get_auto_nomination_list/.test(r.url)) { meta.total = d?.page_info?.total_count ?? meta.total; meta.kontrak = d?.sign_contract_type ?? meta.kontrak; meta.sign_contract_type = meta.kontrak; jalan(d, {}); }
     if (/get_seller_operation_log|get_auto_nomination_log/.test(r.url)) meta.log += arr(d?.list || d?.logs).length;
   }
   return { meta, rows };
@@ -346,18 +380,21 @@ function fsRencana({ sku, kriteria, riwayat, tanggal, saran }) {
   if (!kriteria) return putus('TANYA', 'kriteria produk tidak ditemukan');
   if (sku.stok != null && sku.stok < (kriteria.min_promo_stock || 1)) return putus('TOLAK', `stok ${sku.stok} < ${kriteria.min_promo_stock}`);
   const batas = [Math.floor(sku.harga * (1 - (kriteria.min_discount || 0) / 100))];
+  let kurang = null;
   if (kriteria.need_lowest_price) {
     const pk = L.patokan(riwayat || [], tanggal);
-    if (pk.low7 == null || !pk.lengkap.low7) return putus('TANYA', `wajib < harga terendah 7 hari; ledger baru ${pk.hari_data} hari`);
-    batas.push(pk.low7 - 1); o.low7 = pk.low7;
+    if (pk.low7 == null || !pk.lengkap.low7) { kurang = `wajib < harga terendah 7 hari; ledger baru ${pk.hari_data} hari`; batas.push(sku.harga - 1); }
+    else { batas.push(pk.low7 - 1); o.low7 = pk.low7; }
   }
   o.harga_maks = Math.min(...batas);
   o.harga_min_diskon_maks = Math.ceil(sku.harga * (1 - (kriteria.max_discount ?? 99) / 100));
   if (saran) o.saran_shopee = saran;
   if (sku.target == null) return putus('TANYA', 'target bersih belum diisi di profil.json');
+  // margin dulu: rugi di batas atas -> TOLAK walau ledger belum lengkap
   o.bersih = f.hitung({ harga: sku.harga, qty: sku.qty, diskon: sku.harga - o.harga_maks, komp: sku.komp }).bersih;
   o.harga_min_target = f.hargaUntuk({ target: sku.target, qty: sku.qty, komp: sku.komp });
-  if (o.bersih < sku.target - 0.5) return putus('TOLAK', `bersih ${o.bersih} di harga maks ${o.harga_maks} < target ${sku.target}`);
+  if (o.bersih < sku.target - 0.5) return putus('TOLAK', `bersih ${o.bersih} di harga maks ${o.harga_maks} < target ${sku.target}` + (kurang ? '; ledger <7 hari, batas atas sementara = harga − 1 [cek]' : ''));
+  if (kurang) return putus('TANYA', `${kurang} (bersih di batas atas sementara ${o.harga_maks} >= target) [cek]`);
   return putus('IKUT', `harga FS ${o.harga_min_target}..${o.harga_maks} (bersih >= target)`);
 }
 
@@ -379,7 +416,7 @@ function petaSku(profil, snapshot) {
 }
 
 module.exports = { normKartu, aturanMesin, teksAturan, normSesi, sesiDariList, ringkasKampanye, isCofund, berisiko, tenggat, guardSku, kunciPola, pola, ghtModel, ght,
-  nominasiBaris, nominasiPintar, fsKriteria, fsRencana, kompDari, petaSku, jamWib };
+  nominasiBaris, nominasiPintar, fsKriteria, fsRencana, kompDari, petaSku, jamWib, ringkasGuard, exitGuard, parseSekarang };
 
 // ================= CLI =================
 if (require.main !== module) return;
@@ -389,14 +426,16 @@ const num = v => (ada(v) ? Number(String(v).replace(/[.\s]/g, '').replace(',', '
 const baca = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const cetak = (o, teks) => console.log(a.json ? JSON.stringify(o, null, 2) : teks(o));
 const tabel = (kol, rows) => ['| ' + kol.join(' | ') + ' |', '|' + kol.map(() => '---').join('|') + '|', ...rows.map(r => '| ' + r.map(v => (v == null ? '–' : String(v).replace(/\|/g, '/'))).join(' | ') + ' |')].join('\n');
-const seri = area => { const d = c.dataDir(a.shop, area); return fs.readdirSync(d).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x)).sort().map(x => path.join(d, x)); };
+// Baca-saja: tanpa mkdir (c.dataDir membuat folder; folder area kosong tidak boleh muncul hanya karena membaca).
+const dirBaca = (...sub) => path.join(process.env.SHOPEE_DATA_DIR || path.join(process.cwd(), 'shopee-data'), String(a.shop), ...sub);
+const seri = area => { const d = dirBaca(area); if (!fs.existsSync(d)) return []; return fs.readdirSync(d).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x)).sort().map(x => path.join(d, x)); };
 const terbaru = (area, wajib = true) => {
   const fl = ada(a.file) && area === 'kampanye' ? [path.resolve(a.file)] : seri(area);
   if (!fl.length && wajib) throw new Error(`Belum ada snapshot ${area} untuk toko ${a.shop}. Jalankan subperintah dengan --port dulu.`);
   return fl.length ? { S: baca(fl.at(-1)), lalu: fl.length > 1 ? baca(fl.at(-2)) : null } : { S: null, lalu: null };
 };
 const muatSku = () => {
-  const prof = path.join(c.dataDir(a.shop), 'profil.json'), snaps = seri('snapshots');
+  const prof = path.join(dirBaca(), 'profil.json'), snaps = seri('snapshots');
   if (!fs.existsSync(prof)) throw new Error(`profil.json belum ada: jalankan analisa-toko.js lalu isi target & qty per SKU.`);
   const P = baca(prof);
   return { P, peta: petaSku(P, snaps.length ? baca(snaps.at(-1)) : null) };
@@ -423,7 +462,9 @@ async function kolektor() {
     for (const { id, s } of kandidat) raw.detail[s.session_id] = await coba('detail_' + s.session_id, () => (s.session_type === 1
       ? post('commonscene/get_session_detail', { campaign_id: id, session_id: String(s.session_id) })
       : post('session/get_session_detail_for_sc', { session_id: String(s.session_id), campaign_scene: 'CAMPAIGN_SCENE_PRODUCT_PROMOTION_CAMPAIGN' }))) || undefined;
-    return { horizon_hari: horizon, ...ringkasKampanye(raw), detail_dibaca: Object.values(raw.detail).filter(Boolean).length, _error: err };
+    const np = terbaru('nominasi-pintar', false).S; // dari rekaman halaman terakhir (path toggle/nominat tidak dibaca langsung)
+    return { horizon_hari: horizon, ...ringkasKampanye(raw), detail_dibaca: Object.values(raw.detail).filter(Boolean).length,
+      nominasi_pintar: np ? (np.data?.ringkas ?? k.ringkasNominasiPintar(np.data, { tanggal: np.tanggal })) : null, _error: err };
   } });
   const d = r.data, T = tenggat(d, { horizon });
   console.log(`Snapshot: ${r.file} (${r.request} request). Kampanye ${d.kampanye.length}, sesi ${d.sesi.length} (detail ${d.detail_dibaca}). Undangan nyata ${d.count.diundang_nyata ?? '?'}, menunggu konfirmasi nyata ${d.count.menunggu_nyata ?? '?'}. Tenggat ≤${horizon} hari: ${T.rows.length} (MERAH ${T.ringkas.merah}, KUNING ${T.ringkas.kuning}).`);
@@ -451,16 +492,17 @@ c.main(async () => {
 
   if (cmd === 'tenggat') {
     const { S, lalu } = terbaru('kampanye');
-    const T = tenggat(S.data, { sekarang: ada(a.sekarang) ? Date.parse(a.sekarang) / 1000 : Date.now() / 1000, horizon: Number(a.horizon) || 14, sebelumnya: lalu?.data });
+    const now = parseSekarang(a.sekarang);
+    const T = tenggat(S.data, { sekarang: now, horizon: Number(a.horizon) || 14, sebelumnya: lalu?.data });
     T.snapshot = S.tanggal;
-    if ((Date.now() / 1000 - Date.parse(S.diambil) / 1000) > 2 * HARI) console.error(`Peringatan: snapshot ${S.tanggal} sudah >2 hari; jalankan kolektor lagi.`);
+    if ((now - Date.parse(S.diambil) / 1000) > 2 * HARI) console.error(`Peringatan: snapshot ${S.tanggal} sudah >2 hari sebelum ${jamWib(now)} WIB; jalankan kolektor lagi.`);
     cetak(T, teksTenggat); process.exitCode = T.ringkas.merah ? 2 : 0; return;
   }
 
   if (cmd === 'guard') {
-    const { S } = terbaru('kampanye'), { P, peta } = muatSku(), led = L.muat(a.shop) || {}, tgl = hariIni();
+    const now = parseSekarang(a.sekarang), { S } = terbaru('kampanye'), { P, peta } = muatSku(), led = L.muat(a.shop) || {}, tgl = wibTgl(now);
     const usulan = ada(a.usulan) ? baca(path.resolve(a.usulan))
-      : (ada(a.sesi) ? [a.sesi] : tenggat(S.data, { horizon: Number(a.horizon) || 14 }).rows.filter(r => r.tipe === 'produk').map(r => r.session_id))
+      : (ada(a.sesi) ? [a.sesi] : tenggat(S.data, { sekarang: now, horizon: Number(a.horizon) || 14 }).rows.filter(r => r.tipe === 'produk').map(r => r.session_id))
         .flatMap(sid => (ada(a.model) ? [a.model] : Object.keys(peta)).map(m => ({ session_id: String(sid), model: m, harga: num(a.harga), stok_promo: num(a['stok-promo']) })));
     const voucher = ada(a['voucher-pct']) ? { pct: Number(a['voucher-pct']), maks: num(a['voucher-maks']), min_belanja: num(a['min-belanja']) || 0 } : undefined;
     const toko = { promo_xtra: !!(P.program?.promo_xtra || P.program?.promo_xtra_plus), anggaran: num(a.anggaran) ?? null };
@@ -468,17 +510,19 @@ c.main(async () => {
       const s = S.data.sesi.find(x => x.session_id === String(u.session_id)), key = u.model || L.kunci(u.item_id, u.model_id), sku = peta[key];
       if (!s) return { session_id: u.session_id, model: key, keputusan: 'TANYA', alasan: ['sesi tidak ada di snapshot terbaru'] };
       if (!sku || sku.error) return { session_id: u.session_id, sesi: s.nama, model: key, keputusan: 'TANYA', alasan: [sku?.error || 'SKU tidak ada di profil.json'] };
-      const o = guardSku({ sesi: s, sku, riwayat: led[key], toko, harga: u.harga, stokPromo: u.stok_promo, voucher: u.voucher || voucher, tanggal: tgl, izinBerisiko: !!a.berisiko });
+      const o = guardSku({ sesi: s, sku, riwayat: led[key], toko, harga: u.harga, stokPromo: u.stok_promo, voucher: u.voucher || voucher, tanggal: tgl, izinBerisiko: !!a.berisiko, sekarang: now });
       if (o.keputusan === 'IKUT' && o.harga_dipakai < sku.harga && led[key] && s.tayang_mulai) { // alarm patokan untuk sesi berikutnya ≤30 hari
         const lanjut = S.data.sesi.filter(x => x.tipe === 'produk' && x.tayang_mulai > s.tayang_akhir && x.tayang_mulai < s.tayang_akhir + 30 * HARI && (x.teks.patokan.length || x.aturan.cek_harga)).sort((x, y) => x.tayang_mulai - y.tayang_mulai)[0];
         if (lanjut) { const dm = L.dampak(led[key], { harga: o.harga_dipakai, mulai: wibTgl(s.tayang_mulai), akhir: wibTgl(s.tayang_akhir), pada: wibTgl(lanjut.tayang_mulai) }); if (dm.alarm) o.tanda.push(`${dm.alarm} [${lanjut.nama}]`); }
       }
       return o;
     });
-    cetak({ tanggal: tgl, snapshot: S.tanggal, rows }, o => [`# Guard kampanye per SKU × sesi (snapshot ${o.snapshot}; keputusan akhir & klik nominasi oleh user)`, '',
-      tabel(['Keputusan', 'Sesi', 'Model', 'Harga normal', 'Harga maks', 'Harga dipakai', 'Bersih/pcs', 'Target', 'Alasan', 'Tanda'],
-        o.rows.map(r => [r.keputusan, `${r.sesi ?? ''} [${r.session_id}]`, r.model, r.harga_normal, r.harga_maks, r.harga_dipakai, r.bersih, r.target, arr(r.alasan).join('; '), arr(r.tanda).join('; ')]))].join('\n'));
-    return;
+    const ringkasan = ringkasGuard(rows, peta);
+    cetak({ tanggal: tgl, snapshot: S.tanggal, ringkasan, rows }, o => [`# Guard kampanye per SKU × sesi (snapshot ${o.snapshot}; keputusan akhir & klik nominasi oleh user)`, '',
+      '## Ringkasan per item', tabel(['Model', 'Nama', 'IKUT', 'TANYA', 'TOLAK'], o.ringkasan.map(x => [x.model, x.nama, x.IKUT, x.TANYA, x.TOLAK])), '',
+      '## Detail', tabel(['Keputusan', 'Sesi', 'Model', 'Harga normal', 'Harga maks', 'Harga dipakai', 'Bersih/pcs', 'Target', 'Alasan', 'Tanda'],
+        o.rows.map(r => [r.keputusan, `${r.sesi ?? ''} [${r.session_id}]`, r.model, r.harga_normal, (r.harga_maks ?? '-') + (r.harga_maks_sementara ? ' (sementara)' : ''), r.harga_dipakai ?? '-', r.bersih ?? '-', r.target, arr(r.alasan).join('; '), arr(r.tanda).join('; ')]))].join('\n'));
+    process.exitCode = exitGuard(rows); return;
   }
 
   if (cmd === 'pola') {
@@ -518,22 +562,34 @@ c.main(async () => {
       tabel(['Status', 'Model', 'Sumber', 'Bid', 'Harga kini', 'Must-win', 'Bersih kini', 'Bersih must-win', 'Target', 'Stok/saran', 'Impresi', 'Tanda'],
         o.rows.map(r => [r.status_guard, r.key, r.sumber, r.status, r.harga_kini, r.must_win, r.bersih_kini, r.bersih_must_win, r.target, `${r.stok ?? '–'}/${r.stok_saran ?? '–'}`, r.impresi, r.tanda.join('; ')])),
       '', 'Angka must-win berubah harian; perubahan harga dilakukan user di UI.'].join('\n'));
-    process.exitCode = rows.some(r => r.status_guard === 'PERINGATAN') ? 2 : 0; return;
+    process.exitCode = rows.some(r => ['PERINGATAN', 'TOLAK'].includes(r.status_guard)) ? 2 : 0; return;
   }
 
   if (cmd === 'nominasi-pintar') {
-    if (!ada(a.port)) throw new Error('Wajib --port (rekam halaman Nominasi Pintar).');
-    const tab = await c.tabBaru(Number(a.port));
-    try { await c.guard(tab, a.shop); } finally { await tab.close(); }
-    await c.sleep(3000);
-    const pg = await c.openPage(Number(a.port), c.SC + '/portal/marketing/cmt/easy-nomination', { wait: 10000, capture: /\/api\/mkt\/cmt\/commonscene\/(get_auto_nomination_(list|toggle|log)|get_seller_operation_log)/, maxChars: 500 });
-    if (/signin|login/.test(pg.url)) throw Object.assign(new Error('Sesi habis: minta user login.'), { exit: 3 });
-    const B = nominasiBaris(pg.responses), file = k.simpan(a.shop, 'nominasi-pintar', B, { buang: /^(operator|creator)$/i });
+    let B, file;
+    if (ada(a.port)) {
+      const tab = await c.tabBaru(Number(a.port));
+      try { await c.guard(tab, a.shop); } finally { await tab.close(); }
+      await c.sleep(3000);
+      const pg = await c.openPage(Number(a.port), c.SC + '/portal/marketing/cmt/easy-nomination', { wait: 10000, capture: /\/api\/mkt\/cmt\/commonscene\/(get_auto_nomination_(list|toggle|log)|get_seller_operation_log)/, maxChars: 500 });
+      if (/signin|login/.test(pg.url)) throw Object.assign(new Error('Sesi habis: minta user login.'), { exit: 3 });
+      B = nominasiBaris(pg.responses);
+      file = k.simpan(a.shop, 'nominasi-pintar', { ...B, ringkas: k.ringkasNominasiPintar(B, { tanggal: hariIni() }) }, { buang: /^(operator|creator)$/i });
+    } else { // offline: --file (snapshot nominasi-pintar atau rekaman [{url, json}]) atau snapshot terbaru
+      const src = ada(a.file) ? path.resolve(a.file) : seri('nominasi-pintar').at(-1);
+      if (!src) throw new Error('Belum ada snapshot nominasi-pintar: jalankan dengan --port, atau beri --file <snapshot/rekaman.json>.');
+      const j = baca(src), d = j?.data ?? j;
+      B = Array.isArray(d) ? nominasiBaris(d) : Array.isArray(d?.responses) ? nominasiBaris(d.responses) : d?.meta && Array.isArray(d.rows) ? d
+        : Array.isArray(d?.baris) ? { meta: { toggle: d.toggle ?? null, total: d.total ?? null, kontrak: d.sign_contract_type ?? null, sign_contract_type: d.sign_contract_type ?? null },
+          rows: d.baris.map(r => ({ ...r, floor: r.p0_floor_price, hard_check: r.p0_hard_check_price })) } : null;
+      if (!B) throw new Error(`Format ${src} tidak dikenal (harap snapshot nominasi-pintar atau array rekaman {url, json}).`);
+      file = src + ' (offline)';
+    }
     const { peta } = muatSku(), o = nominasiPintar(B, peta);
-    cetak(o, x => [`# Nominasi Pintar: toggle ${x.meta.toggle ?? '?'} · ${x.rows.length} baris terbaca (total ${x.meta.total ?? '?'}) · ${file}`, ...x.peringatan.map(p => '- ' + p), '',
+    cetak(o, x => [`# Nominasi Pintar: toggle ${x.meta.toggle ?? '?'} · kontrak ${x.meta.sign_contract_type ?? x.meta.kontrak ?? '?'} · ${x.rows.length} baris terbaca (total ${x.meta.total ?? '?'}) · ${file}`, ...x.peringatan.map(p => '- ' + p), '',
       tabel(['Status', 'Model', 'Harga kini', 'Floor', 'Hard-check', 'Bersih @hard', 'Bersih @floor', 'Harga min target', 'Target', 'Tanda'],
         x.rows.map(r => [r.status, r.key, r.harga_kini, r.floor, r.hard_check, r.bersih_hard_check, r.bersih_floor, r.harga_min_target, r.target, r.tanda.join('; ')])),
-      '', 'Mengubah/menonaktifkan baris & menyetujui S&K = aksi user di UI.'].join('\n'));
+      '', 'Urutan aman: atur Nominasi Pintar (Harga Promo Terbaik / nonaktifkan baris) DULU, baru ubah harga jual (turun harga bisa menurunkan floor & memicu nominasi otomatis). Mengubah/menonaktifkan baris & mencentang S&K = aksi user di UI.'].join('\n'));
     process.exitCode = o.rows.some(r => r.status === 'RUGI') ? 2 : 0; return;
   }
 
@@ -563,7 +619,7 @@ c.main(async () => {
       `# Flash Sale Toko (${o.tanggal}) · syarat toko ${o.toko_lolos ? 'LOLOS' : 'GAGAL'} · maks ${o.syarat_toko?.max_item ?? '?'} produk/sesi`, '',
       'Sesi: ' + o.slot.map(x => `${x.mulai}–${x.akhir.slice(-5)}`).join(', '), '',
       tabel(['Keputusan', 'Model', 'Kriteria', 'Harga normal', 'Low7', 'Harga maks', 'Harga min target', 'Bersih @maks', 'Target', 'Alasan'],
-        o.rows.map(r => [r.keputusan, r.model, r.kriteria_id, r.harga_normal, r.low7, r.harga_maks, r.harga_min_target, r.bersih, r.target, r.alasan.join('; ')])),
+        o.rows.map(r => [r.keputusan, r.model, r.kriteria_id, r.harga_normal, r.low7 ?? '-', r.harga_maks ?? '-', r.harga_min_target ?? '-', r.bersih ?? '-', r.target, r.alasan.join('; ')])),
       '', 'Harga FS ikut menjadi patokan terendah 7/14/30 hari untuk kampanye berikutnya. Membuat FS = aksi user di UI.'].join('\n'));
     return;
   }

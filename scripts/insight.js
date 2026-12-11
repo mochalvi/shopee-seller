@@ -67,8 +67,21 @@ async function kumpulKpi(get, { periode = 'yesterday', sekarang = Date.now() } =
   return { periode, dt, ...P.hasil() };
 }
 
-function analisaKpi(D) {
-  const m = D.metrik || {}, v = x => num(m[x]?.value), ch = x => num(m[x]?.chain_ratio);
+// lama = data snapshot KPI sebelumnya (periode sama). Bila ada: perubahan dihitung dari value dua periode, chain_ratio API hanya
+// pembanding (selisih > 5 poin persen ditandai [cek]: periode snapshot mungkin tidak berurutan atau data direvisi).
+const SELISIH_CHAIN = 0.05;
+function perubahanKpi(D, lama) {
+  const m = D.metrik || {}, ml = lama?.metrik || {}, out = {};
+  for (const [kunci, kk] of [['uv', 'shop_uv'], ['pesanan', 'confirmed_orders'], ['gmv', 'confirmed_gmv']]) {
+    const b = num(m[kk]?.value), l = num(ml[kk]?.value), ch = num(m[kk]?.chain_ratio);
+    const hitung = b != null && l > 0 && (!lama.periode || !D.periode || lama.periode === D.periode) ? Math.round((b / l - 1) * 1e4) / 1e4 : null;
+    out[kunci] = { hitung, chain: ch, nilai: hitung ?? ch, sumber: hitung != null ? 'dua periode' : ch != null ? 'chain_ratio' : null,
+      cocok: hitung == null || ch == null ? null : Math.abs(hitung - ch) <= SELISIH_CHAIN };
+  }
+  return out;
+}
+function analisaKpi(D, lama = null) {
+  const m = D.metrik || {}, v = x => num(m[x]?.value), pb = perubahanKpi(D, lama), ch = x => ({ shop_uv: pb.uv.nilai, confirmed_gmv: pb.gmv.nilai, confirmed_orders: pb.pesanan.nilai })[x] ?? num(m[x]?.chain_ratio);
   const t = D.trafik?.data?.all || {}, t7 = (D.trafik7 || (D.periode === 'past7days' ? D.trafik : null))?.data?.all;
   const ov = D.sumber?.overview || {}, kartu = D.sumber?.kartu || {};
   const cari = arr(D.sumber?.rincian).find(b => /search$/.test(b.source || ''));
@@ -76,18 +89,23 @@ function analisaKpi(D) {
     pv: v('shop_pv'), uv: v('shop_uv'), hybrid_uv: v('hybrid_uv'), klik: v('product_clicks'), pesanan: v('confirmed_orders'),
     gmv: v('confirmed_gmv'), gmv_tanpa_subsidi: v('confirmed_gmv_without_shopee_rebate'), aov: v('confirmed_sales_per_order'),
     cr: v('shop_uv_to_confirmed_buyers_rate'), ctr: num(kartu.ctr), bounce: num(t.bounce_rate), follower_baru: num(t.new_followers),
-    follower_baru_7h: t7 ? num(t7.new_followers) : null, uv_berubah: ch('shop_uv'), gmv_berubah: ch('confirmed_gmv'),
+    follower_baru_7h: t7 ? num(t7.new_followers) : null, uv_berubah: ch('shop_uv'), gmv_berubah: ch('confirmed_gmv'), pesanan_berubah: ch('confirmed_orders'),
   };
   const porsi = { kartu_produk: num(ov.product_card_ratio), live: num(ov.live_ratio), video: num(ov.video_ratio), affiliate: num(ov.affiliate_ratio), iklan: num(ov.paid_ads_ratio),
     pencarian: cari && num(cari.sales_ratio) != null && num(ov.product_card_ratio) != null ? Math.round(cari.sales_ratio * ov.product_card_ratio * 1e4) / 1e4 : null };
   const A = AMBANG_KPI, L = [];
   if (kpi.gmv_berubah != null && kpi.gmv_berubah <= A.turun) L.push(T('MERAH', `Penjualan turun ${pct(-kpi.gmv_berubah)} vs periode sebelumnya. Jalankan pohon diagnosa (references/strategi.md §2.1) + insight.js diagnosis.`));
+  for (const [nama, x] of [['Pengunjung', pb.uv], ['Pesanan', pb.pesanan], ['Penjualan', pb.gmv]])
+    if (x.cocok === false) L.push(T('INFO', `${nama}: hitung dua snapshot ${pct(x.hitung)} ≠ chain_ratio API ${pct(x.chain)} [cek periode snapshot]; dipakai angka dua snapshot.`));
+  // Pesanan turun lebih dalam dari pengunjung = konversi ikut turun (masalah di halaman/stok/harga, bukan hanya trafik).
+  if (kpi.pesanan_berubah != null && kpi.uv_berubah != null && kpi.pesanan_berubah < 0 && kpi.pesanan_berubah < kpi.uv_berubah - 0.03)
+    L.push(T('KUNING', `Pesanan turun lebih dalam dari pengunjung (${pct(kpi.pesanan_berubah)} vs ${pct(kpi.uv_berubah)}) → konversi ikut turun: cek SKU stok 0, harga vs pesaing, promo/voucher yang berakhir.`));
   if (kpi.uv_berubah != null && kpi.uv_berubah <= A.turun) L.push(T('KUNING', `Pengunjung turun ${pct(-kpi.uv_berubah)} vs periode sebelumnya: cek stok/arsip, harga vs pesaing, promo yang berakhir.`));
   if (kpi.cr != null && kpi.uv >= A.crMinUv && kpi.cr < A.cr) L.push(T('KUNING', `Konversi ${pct(kpi.cr)} (<1%) dari ${kpi.uv} pengunjung: masalah di halaman produk (harga, foto, ulasan), bukan trafik.`));
   if (kpi.bounce != null && kpi.bounce > A.bounce) L.push(T('KUNING', `Bounce rate ${pct(kpi.bounce)} (>40%): foto utama/judul menjanjikan hal yang tidak dipenuhi halaman.`));
   if (porsi.pencarian != null && num(ov.total_sales) > 0 && porsi.pencarian > A.pencarian) L.push(T('KUNING', `${pct(porsi.pencarian)} penjualan dari pencarian (>85%): tergantung satu kanal; tambah rekomendasi (voucher ikuti toko, paket), live/video, affiliate.`));
   if (kpi.follower_baru_7h === 0) L.push(T('KUNING', 'Tidak ada pengikut baru 7 hari: aktifkan Voucher Ikuti Toko (gratis).'));
-  return { periode: D.periode, kpi, porsi, temuan: urut(L), error: D._error || {} };
+  return { periode: D.periode, kpi, porsi, perubahan: pb, pembanding: lama ? (lama.tanggal || 'snapshot sebelumnya') : null, temuan: urut(L), error: D._error || {} };
 }
 
 // ================= C5 diagnosis produk =================
@@ -164,7 +182,7 @@ function analisaKataKunci(D, lama) {
 
 // ================= C7 promo-audit =================
 const PROMO_URL = {
-  paket: '/portal/marketing/bundle/new', promo_toko: '/portal/marketing/discount/create', ikuti_toko: '/portal/marketing/follow-prize/new',
+  pusat: '/portal/marketing', paket: '/portal/marketing/bundle/new', promo_toko: '/portal/marketing/discount/create', ikuti_toko: '/portal/marketing/follow-prize/new',
   flash_sale: '/portal/marketing/shop-flash-sale/create', broadcast: '/portal/crm/broadcast/create/normal', pembeli_terpilih: '/portal/marketing/vouchers/new?usecase=4',
 };
 async function kumpulPromo(get) {
@@ -213,7 +231,18 @@ function hakBroadcast(crm) {
 }
 
 // Urutan quick win alat GRATIS (alat-promo.md §5, INDEKS C7): Paket/Promo Toko -> Ikuti Toko -> FS Toko -> Broadcast -> Pembeli Terpilih.
-function auditPromo(D, sekarang = Date.now()) {
+// Promo yang sudah berakhir (≤ `hari` terakhir) tanpa promo sejenis aktif/terjadwal -> perlu lanjutan.
+const NAMA_JENIS = { promo_toko: 'Promo Toko', kombo: 'Kombo Hemat', paket: 'Paket Diskon', voucher_toko: 'Voucher Toko', voucher_produk: 'Voucher Produk', ikuti_toko: 'Voucher Ikuti Toko', flash_sale: 'Flash Sale Toko' };
+function promoBerakhir(D, now, n, hari = 30) {
+  const L = [], cek = (jenis, nama, o) => {
+    const e = Number(o?.end_time ?? o?.claim_end_time) || 0;
+    if (statusWaktu(o, now) === 'berakhir' && e > now - hari * HARI && !ada(n, jenis)) L.push({ jenis, nama: nama || NAMA_JENIS[jenis] || jenis, selesai: e });
+  };
+  for (const x of arr(D.diskon?.discounts)) { const o = x.seller_discount || x.add_on_deal || x.bundle_deal || x; cek(JENIS_DISKON[x.discount_type] || 'diskon_lain', o.name || x.name, o); }
+  for (const v of arr(D.voucher?.voucher_list)) cek('voucher_' + (USECASE[v.rule?.usecase] || 'lain'), v.name, v);
+  return L.sort((a, b) => b.selesai - a.selesai);
+}
+function auditPromo(D, sekarang = Date.now(), { pesanan_30 = null, tahap = null } = {}) {
   const now = sekarang / 1000, n = promoAktif(D, now), Q = [];
   const fsLayak = D.fs_syarat ? !arr(D.fs_syarat.failed_shops).length : null, bc = hakBroadcast(D.crm);
   const adaPromoKonten = ['paket', 'kombo', 'promo_toko', 'flash_sale'].some(j => ada(n, j));
@@ -221,11 +250,15 @@ function auditPromo(D, sekarang = Date.now()) {
   if (!ada(n, 'ikuti_toko')) Q.push({ alat: 'Voucher Ikuti Toko', url: PROMO_URL.ikuti_toko, alasan: 'menambah pengikut; berlaku 7 hari setelah klaim' });
   if (!ada(n, 'flash_sale')) Q.push(fsLayak === false ? { alat: 'Flash Sale Toko', url: null, alasan: 'toko belum memenuhi syarat FS Toko (rating, chat, telat kirim/batal); perbaiki dulu', layak: false } : { alat: 'Flash Sale Toko', url: PROMO_URL.flash_sale, alasan: 'slot gratis; harga FS jadi patokan terendah kampanye (cek bersih dulu)' });
   if (bc.sisa_kali > 0 && !bc.penalti) Q.push({ alat: 'Chat Broadcast', url: adaPromoKonten ? PROMO_URL.broadcast : null, alasan: adaPromoKonten ? `kuota ${bc.sisa_kali}×, ${bc.penerima ?? '?'} penerima` : 'kuota ada tapi belum ada promo untuk dibroadcast: buat paket/FS dulu' });
-  if (!ada(n, 'voucher_pembeli_terpilih')) Q.push({ alat: 'Voucher Pembeli Terpilih', url: PROMO_URL.pembeli_terpilih, alasan: 'ajak pembeli lama belanja lagi (min. belanja >= AOV)' });
+  // Pembeli Terpilih = ajak pembeli LAMA: tidak relevan bila belum ada pesanan 30 hari / toko tahap nol-calon.
+  const tanpaPembeli = pesanan_30 === 0 || ['nol', 'calon'].includes(tahap);
+  if (!ada(n, 'voucher_pembeli_terpilih') && !tanpaPembeli) Q.push({ alat: 'Voucher Pembeli Terpilih', url: PROMO_URL.pembeli_terpilih, alasan: 'ajak pembeli lama belanja lagi (min. belanja >= AOV)' });
   const metrik = { diskon_7h: D.diskon_metrik?.metrics || D.diskon_metrik || null, voucher_7h: D.voucher_metrik || null, broadcast_30h: D.crm_data || null };
   const rcmd = arr(D.rcmd?.rcmd_tools).map(t => ({ alat: t.tool_name, dipakai_toko_serupa: t.similarity_percentile }));
-  const L = Q.map((q, i) => T(i < 2 ? 'KUNING' : 'INFO', `Quick win ${i + 1}: ${q.alat} — ${q.alasan}.`));
-  return { aktif: n, quick_win: Q, fs_layak: fsLayak, broadcast: bc, koin: num(D.koin?.balance), metrik, rekomendasi_shopee: rcmd, belum_dipakai_menurut_shopee: arr(D.belum_dipakai?.tools), temuan: L, error: D._error || {} };
+  const berakhir = promoBerakhir(D, now, n);
+  const L = [...berakhir.map(b => T('KUNING', `${NAMA_JENIS[b.jenis] || b.jenis} "${b.nama}" berakhir sejak ${wibJam(b.selesai).slice(0, 10)} tanpa pengganti: siapkan promo lanjutan (cek bersih dulu).`)),
+    ...Q.map((q, i) => T(i < 2 ? 'KUNING' : 'INFO', `Quick win ${i + 1}: ${q.alat} — ${q.alasan}.`))];
+  return { aktif: n, quick_win: Q, berakhir, fs_layak: fsLayak, broadcast: bc, koin: num(D.koin?.balance), metrik, rekomendasi_shopee: rcmd, belum_dipakai_menurut_shopee: arr(D.belum_dipakai?.tools), temuan: L, error: D._error || {} };
 }
 
 // ================= C24 broadcast =================
@@ -326,7 +359,7 @@ function ringkasAlarm(D, sekarang = Date.now()) {
   return { angka: { perlu_dikirim: kirim, belum_dicetak: cetak, retur, produk_diblokir: blokir, ght_tertunda: ght, notifikasi: unread }, temuan: urut(L), error: D._error || {} };
 }
 
-module.exports = { isi, pengumpul, AMBANG_KPI, PERIODE, kumpulKpi, analisaKpi, DIAG, METRIK_DIAG, kumpulDiagnosis, masalahProduk, diagnosaProduk,
+module.exports = { PROMO_URL, isi, pengumpul, AMBANG_KPI, PERIODE, kumpulKpi, analisaKpi, DIAG, METRIK_DIAG, kumpulDiagnosis, masalahProduk, diagnosaProduk,
   kumpulKataKunci, analisaKataKunci, PELUANG, kumpulPromo, statusWaktu, promoAktif, hakBroadcast, auditPromo, kumpulBroadcast, rencanaBroadcast,
   kumpulReviewPrize, rencanaReviewPrize, kumpulAlarm, bolehPoll, ringkasAlarm };
 
@@ -357,9 +390,12 @@ c.main(async () => {
   const cmd = a._[0];
   if (!cmd || a.help) return console.log(BANTUAN);
   if (cmd === 'kpi') {
-    const { D } = await data('kpi', ({ baca: get }) => kumpulKpi(get, { periode: adaArg(a.periode) ? a.periode : 'yesterday' }));
-    const o = analisaKpi(D), x = o.kpi, p = o.porsi;
-    cetak(o, () => [`# KPI ${o.periode}`, '', `Pengunjung ${x.uv ?? '–'} (${pct(x.uv_berubah)} vs sebelumnya) · PV ${x.pv ?? '–'} · klik produk ${x.klik ?? '–'} · pesanan ${x.pesanan ?? '–'}`,
+    const { D, S } = await data('kpi', ({ baca: get }) => kumpulKpi(get, { periode: adaArg(a.periode) ? a.periode : 'yesterday' }));
+    // Snapshot KPI sebelumnya (shopee-data/<shop>/kpi/, tanggal < snapshot ini): perubahan dihitung dari value dua periode.
+    const L = adaArg(a.lama) ? baca(a.lama) : snapshotLama(S.shop_id || a.shop, 'kpi', S.tanggal || k.tanggalWIB());
+    const o = analisaKpi(D, L?.data ? { ...L.data, tanggal: L.tanggal } : null), x = o.kpi, p = o.porsi;
+    const ubah = Object.entries(o.perubahan).filter(([, v]) => v.nilai != null).map(([kk, v]) => `${kk} ${pct(v.nilai)} (${v.sumber}${v.cocok === false ? `; chain_ratio ${pct(v.chain)} [cek]` : ''})`);
+    cetak(o, () => [`# KPI ${o.periode}`, '', `Pembanding: ${o.pembanding || 'chain_ratio API (belum ada snapshot sebelumnya)'}${ubah.length ? ' · ' + ubah.join(', ') : ''}`, `Pengunjung ${x.uv ?? '–'} (${pct(x.uv_berubah)} vs sebelumnya) · PV ${x.pv ?? '–'} · klik produk ${x.klik ?? '–'} · pesanan ${x.pesanan ?? '–'}`,
       `Penjualan ${rp(x.gmv)} (${pct(x.gmv_berubah)}) · tanpa subsidi Shopee ${rp(x.gmv_tanpa_subsidi)} · AOV ${rp(x.aov)} · konversi ${pct(x.cr)} · CTR ${pct(x.ctr)} · bounce ${pct(x.bounce)} · pengikut baru ${x.follower_baru ?? '–'} (7 hari ${x.follower_baru_7h ?? '–'})`,
       `Porsi penjualan: kartu produk ${pct(p.kartu_produk)} (pencarian ${pct(p.pencarian)}), live ${pct(p.live)}, video ${pct(p.video)}, affiliate ${pct(p.affiliate)}, iklan ${pct(p.iklan)}`, '', ...daftarTemuan(o.temuan), ...daftarError(o.error)].join('\n'));
     process.exitCode = merah(o) ? 2 : 0; return;
@@ -382,11 +418,15 @@ c.main(async () => {
     return;
   }
   if (cmd === 'promo-audit') {
-    const { D } = await data('promo-audit', ({ baca: get }) => kumpulPromo(get));
-    const o = auditPromo(D);
+    const { D, S } = await data('promo-audit', ({ baca: get }) => kumpulPromo(get));
+    // Pesanan 30 hari & tahap dari snapshot analisa terakhir (bila ada): Pembeli Terpilih dilewati untuk toko tanpa pembeli.
+    const SN = snapshotLama(S.shop_id || a.shop, 'snapshots', k.tanggalWIB(new Date(Date.now() + 864e5)));
+    const An = require('./lib-analisa');
+    const o = auditPromo(D, Date.now(), SN ? { pesanan_30: SN.tren?.d30?.pesanan ?? null, tahap: An.tahap(An.migrasi(SN)).tahap } : {});
     cetak(o, () => ['# Audit alat promo', '', `Aktif/terjadwal: ${Object.entries(o.aktif).map(([j, x]) => `${j} ${x.aktif}/${x.terjadwal}`).join(', ') || 'tidak ada'} · FS Toko layak: ${o.fs_layak ?? '?'} · koin ${o.koin ?? '–'}`,
+      ...(o.berakhir.length ? ['', '## Berakhir tanpa pengganti', ...o.berakhir.map(b => `- ${b.jenis} "${b.nama}" berakhir ${wibJam(b.selesai)}`)] : []),
       '', '## Quick win (alat gratis; dibuat user di UI)', ...o.quick_win.map((q, i) => `${i + 1}. ${q.alat}: ${q.alasan}${q.url ? ` — ${c.SC}${q.url}` : ''}`),
-      o.rekomendasi_shopee.length ? `\nDipakai toko serupa: ${o.rekomendasi_shopee.map(r => `${r.alat} ${pct(r.dipakai_toko_serupa)}`).join(', ')}` : '', ...daftarError(o.error)].join('\n'));
+      o.rekomendasi_shopee.length ? `\nDipakai toko serupa: ${o.rekomendasi_shopee.map(r => `${r.alat} ${r.dipakai_toko_serupa ?? '–'}%`).join(', ')}` : '', ...daftarError(o.error)].join('\n'));
     return;
   }
   if (cmd === 'broadcast') {

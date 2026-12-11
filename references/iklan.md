@@ -13,15 +13,17 @@ Prinsip: iklan adalah tuas **terakhir** (lihat `strategi.md`). Skill **tidak per
 | Subperintah | Butuh browser? | Fungsi | Exit 2 bila |
 |---|---|---|---|
 | `snapshot --port <p> --shop <id>` | ya (baca-saja) | Kolektor harian → `shopee-data/<shop>/iklan/<YYYY-MM-DD>.json`: config, saldo, biaya hari ini, semua kampanye (7 hari + 7 hari sebelumnya), rekomendasi ROAS toko & per produk, progres program Hemat GOX + riwayat 30 hari, status surge, misi, transaksi saldo 30 hari, Proteksi ROAS, setelan Isi Saldo Otomatis | – |
-| `preflight --shop <id>` | tidak (pakai snapshot hari ini) | **Wajib sebelum menyarankan top up.** Daftar persetujuan per kampanye | BLOKIR |
-| `bep --harga --hpp [...]` | tidak | Margin sebelum iklan, ROAS BEP, BEP efektif, ACOS maks, target saran | TIDAK LAYAK |
+| `preflight --shop <id>` | tidak (pakai snapshot hari ini) | **Wajib sebelum menyarankan top up.** Daftar persetujuan per kampanye: ROAS bawah, **ROAS aktual 7 hari**, **serapan modal %** (biaya 7 hari ÷ modal harian × 7; > 100% = peringatan [cek]: modal baru diubah, Surge/Modal Dinamis, atau laporan bukan 7 hari), BEP efektif periode kampanye, ambang berhenti; bonus saldo + kedaluwarsa WIB | BLOKIR |
+| `bep --harga --hpp [...] [--mulai] [--sampai]` | tidak | Margin sebelum iklan, ROAS BEP, BEP efektif, ACOS maks, target saran; periode bawaan hari ini s.d. +30 hari | TIDAK LAYAK |
 | `bep --shop <id>` (atau `--profil <file>`) | tidak | BEP semua produk dari `hpp` di profil (+ `--hpp <file>`); tanpa hpp sama sekali → exit 1 dengan cara mengisi | ada TIDAK LAYAK/error |
-| `ubah --shop --kampanye <id> --roas/--modal` | tidak | Pengaman perubahan (fase belajar, sekali sehari, ±20%, 1,25× rekomendasi, modal minimum) | TOLAK |
+| `ubah --shop --kampanye <id> --roas/--modal [--roas-user]` | tidak | Pengaman perubahan (fase belajar, sekali sehari, ±20%, 1,25× rekomendasi, modal minimum). `--modal <target>`: **tangga ≤20% per langkah, langkah berjarak 3 hari** (langkah Rp500; mulai besok bila `--terakhir-ubah` = hari ini), untung/hari di ROAS aktual 7 hari / ROAS dari user [cek] / BEP (biaya + PPN 11%; untung di modal target saat naik = [perkiraan] optimistis), ambang berhenti | TOLAK |
 | `modal --jenis <jenis>` | tidak | Modal minimum & saldo yang perlu disiapkan (× hari fase belajar jenisnya × PPN; `--hari` hanya simulasi) | – |
 | `hemat-gox` | tidak | Program Hemat Biaya Layanan GOX (target 4%) | – |
 | `mingguan --shop <id>` | tidak | Laporan per kampanye + tren vs minggu lalu, tanda "ROAS < BEP 2 minggu → saran jeda" | ada saran jeda |
 
 - HPP dibaca dari `shopee-data/<shop>/profil.json` (`produk[].hpp`, Rp modal per pcs termasuk kemasan; `analisa-toko.js` membuat field ini `null` dan tidak pernah menimpa isian user). Nilai boleh angka atau teks Rp (`"13.000"`, `"Rp13.000"`); teks lain/negatif → `error: hpp tidak valid` dan produk itu dianggap BEP tidak diketahui (preflight BLOKIR; satu variasi salah ketik tidak ditutupi variasi lain); `hpp: 0` dihitung tapi `sumber` diberi `[cek]`. Satu baris per variasi; baris `{"item_id": <id>, "hpp": <Rp>}` tanpa `model_id` = HPP semua variasi produk itu (diwariskan saat profil dibangun ulang). Beberapa variasi → dipakai **BEP efektif tertinggi** (konservatif), variasi tanpa hpp disebut di `sumber`. Profil Mall (`program.mall: true`) otomatis memakai admin Mall + biaya pembayaran 1,8%. Bila tidak ada satu pun HPP, `preflight`/`mingguan`/`bep --shop` mencetak cara mengisinya (bukan diam). `target` (bersih yang diinginkan) **tidak** dipakai sebagai HPP: harga dari rumus target membuat margin ≈ 0 sehingga "BEP" melonjak tak wajar; tanpa `hpp`/`bep` produk dianggap **BEP tidak diketahui (isi hpp)** dan preflight memblokir (perbaikan 11-12-2026). Tambahan/override: `--hpp <file.json>` berbentuk `{"<item_id>": {"hpp": 13000}}`, `{"<item_id>": 12.5}` (BEP langsung), `{"toko": 8}` (BEP untuk Iklan Produk Otomatis), atau `{"program": {...}, "produk": [...]}` seperti profil.
+- **BEP lintas perubahan tarif**: bila periode (bep: `--mulai`..`--sampai`; preflight/ubah: hari ini s.d. akhir kampanye, tak terbatas = semua perubahan mendatang) melewati tanggal di `data/tarif.json` (`gox.berlaku_mulai`, `gox.berlaku_mulai_mall` mis. **01-01-2027 untuk Mall**, `program.*.berlaku_mulai`), BEP dihitung di tiap tanggal dan yang dipakai untuk status, BLOKIR, dan aturan berhenti adalah **BEP efektif tertinggi**; preflight mencetak "BEP efektif berubah dalam periode: … → …".
+- `modal --jenis` dan `ubah --tipe` menerima alias garis bawah (`gmv_max` = `gmv-max`). `hemat-gox --shop` tanpa data `fss_program` di snapshot = pesan biasa (exit 0, bukan error) dengan status program dari `profil.program`.
 - Iklan Produk Otomatis (semua produk) memakai BEP `toko` bila diisi; kalau tidak, **BEP efektif tertinggi** di antara produk (konservatif).
 - Jalankan `snapshot` tiap hari: server hanya menyimpan laporan ≤ 3 bulan dan Riwayat Pengaturan ≤ 32 hari (eksplorasi 10-12-2026). Riwayat perubahan untuk `ubah` diturunkan dari deretan snapshot.
 - `smart_booster/get` ditolak guard baca-saja (pola `boost`), jadi status **Mode Modal Dinamis** tidak terbaca → preflight menampilkan "cek di UI". Status Campaign Surge dibaca dari `campaign_day/get_surge_setting` + `meta/get_ads_data.campaign_day`.
@@ -107,6 +109,18 @@ Rekomendasi & batas (`setup_helper/get_recommended_roi_two_target`, config `roi_
 - GMV Max Auto: "ROAS bawah" = batas bawah estimasi (`estimation.roi.lower_bound`); GMV Max ROAS: target yang dipasang. Preflight membandingkan angka ini dengan BEP efektif.
 - Atribusi GMV Max: klik 7 hari + tayang 1 hari (sumber sekunder) **[cek]**.
 
+### 5.1 ROAS marjinal vs ROAS rata-rata
+- **ROAS rata-rata** = penjualan iklan ÷ biaya iklan seluruh periode. **ROAS marjinal** = Δpenjualan ÷ Δbiaya akibat satu perubahan (mis. modal naik Rp100.000 → Rp120.000: bandingkan 7 hari sesudah vs 7 hari sebelum). Rupiah tambahan biasanya membeli trafik yang lebih mahal, jadi ROAS marjinal < ROAS rata-rata: rata-rata 6 bisa menyembunyikan tambahan yang hanya ROAS 2.
+- Nilai keduanya **per 7 hari** (bukan harian; atribusi & fase belajar membuat angka harian berisik) terhadap **BEP efektif** (§5, tertinggi dalam periode bila tarif berubah). Kenaikan modal layak dipertahankan hanya bila ROAS marjinal ≥ BEP efektif; ROAS rata-rata ≥ BEP saja tidak cukup.
+- Bila angka ROAS/penjualan dari user berbeda dengan snapshot: **tanyakan sumbernya** (halaman Iklan Shopee vs Business Insights vs perhitungan sendiri), **periode** (hari ini, 7 hari, 30 hari), dan **atribusi** (luas `broad_*` vs langsung `direct_*`, klik 7 hari vs tayang). Sampai jelas, pakai angka snapshot untuk keputusan dan tandai angka user **[cek]**; `ubah --roas-user` menampilkan keduanya berdampingan.
+
+### 5.2 Pola jawaban "apakah budget/modal Rp X layak?"
+1. **Ya / tidak / bertahap** dalam kalimat pertama.
+2. **BEP efektif** produk/kampanye (sebut bila naik karena perubahan tarif dalam periode) → **untung/hari** di modal target pada ROAS aktual 7 hari (dan ROAS user bila berbeda, bertanda [cek]): `untung = modal × 1,11 × (ROAS ÷ BEP efektif − 1)`.
+3. **Langkah bertahap**: tangga `ubah --modal <target>` (≤20% per langkah, **tanggal langkah berjarak ≥3 hari**; beri 7 hari bila menilai dengan ROAS marjinal 7 hari). Jangan menaikkan modal beberapa hari berturut-turut tanpa menilai langkah sebelumnya. Bila setelan sudah diubah hari ini, langkah pertama besok (maks 1x/hari). Untung/hari di modal target memakai ROAS sekarang = **[perkiraan] optimistis** (ROAS marjinal biasanya lebih rendah, §5.1).
+4. **Checklist sebelum mulai**: fase belajar selesai · tanggal akhir & modal harian terpasang (bukan Tak Terbatas) · `preflight` tidak BLOKIR · stok cukup untuk tambahan pesanan · ambang berhenti dicatat (ROAS 3 hari < BEP → kembali ke langkah sebelumnya; ROAS 7 hari < BEP → jeda).
+5. Temuan MERAH lain (stok, poin, saldo bonus, kampanye lain rugi) **cukup 1 baris** di akhir, tidak mengalihkan jawaban.
+
 ## 6. Fase belajar & aturan mengubah
 
 | Hal | Nilai | Sumber | Status |
@@ -157,9 +171,9 @@ Klaim uplift Shopee (bukan jaminan): Smart Booster GMV +20%, Isi Saldo Otomatis 
 **Mengisi saldo seketika menjalankan semua kampanye berstatus `ongoing`**, termasuk yang dijeda sistem karena saldo Rp0 (UI: "Semua iklan telah dijeda"). Kampanye GMV Max Auto dengan modal Tak Terbatas dan periode tanpa akhir bisa langsung menghabiskan saldo. Diagnosis kampanye Shopee bisa tetap "Baik" dan tidak mendeteksi risiko ini (eksplorasi 10-12-2026).
 
 `iklan.js preflight` (memakai snapshot **hari ini**; snapshot lama = BLOKIR):
-1. **BLOKIR** saran top up bila ada kampanye `ongoing`/`scheduled` dengan: modal Tak Terbatas, periode tanpa tanggal akhir, ROAS bawah < BEP efektif, atau BEP tidak diketahui (isi HPP dulu).
+1. **BLOKIR** saran top up bila ada kampanye `ongoing`/`scheduled` dengan: modal Tak Terbatas, periode tanpa tanggal akhir, ROAS bawah < BEP efektif (BEP tertinggi dalam periode kampanye, termasuk sesudah perubahan tarif), atau BEP tidak diketahui (isi HPP dulu). ROAS aktual 7 hari < BEP efektif pada kampanye yang targetnya di atas BEP = peringatan "rugi berjalan".
 2. Mencetak **daftar persetujuan per kampanye** (`[ ]`): mode, modal, periode, ROAS bawah, BEP efektif, status, saran (pasang modal harian ≥ minimum, pasang tanggal akhir, ubah ke GMV Max ROAS dengan target ≥ BEP, atau jeda).
-3. Peringatan: Campaign Surge aktif / hari kampanye, Mode Modal Dinamis (tidak terbaca), Isi Saldo Otomatis aktif, kampanye dijeda yang jangan dilanjutkan tanpa dinilai.
+3. Peringatan: Campaign Surge aktif / hari kampanye, Mode Modal Dinamis (tidak terbaca), Isi Saldo Otomatis aktif, kampanye dijeda yang jangan dilanjutkan tanpa dinilai, BEP berubah dalam periode, bonus saldo kedaluwarsa ≤7 hari (tanggal & jam WIB).
 4. Bila tidak ada blokir: kebutuhan saldo = Σ (modal harian × hari fase belajar jenis kampanye: 7 GMV Max/Live, 14 Otomatis/lama) + Σ modal total kampanye bermodal total; rencana top up = kebutuhan − saldo tersedia, dibayar ×1,11.
 5. User mengubah/menjeda kampanye di UI, menjalankan snapshot + preflight lagi, lalu **user sendiri** yang top up.
 

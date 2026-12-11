@@ -47,17 +47,31 @@ Perilaku skill per tahap:
 Tanpa Seller Centre, skill hanya konsultasi; **tidak ada** analisa toko, tidak ada snapshot. Jangan meminta user membuat akun lewat skill; pembuatan akun, verifikasi, rekening, dan KTP dilakukan user sendiri di aplikasi/Seller Centre.
 
 ### 2.1 Urutan konsultasi
-1. **Produk & kategori**: minta jalur kategori L1 > L2 > L3 yang akan dipakai (sama dengan pilihan di form tambah produk). Kategori menentukan admin & grup GOX (`kategori.md`, `data/tarif.json`). Bila user belum tahu, cari jalur dari produk sejenis di Shopee (`pesaing.js`/halaman produk publik) lalu konfirmasi.
-2. **Hitung harga jual minimum** dengan `harga.js` (offline, tidak butuh login), dari HPP + target bersih per pcs:
+1. **Produk & kategori**: minta jalur kategori L1 > L2 > L3 yang akan dipakai (sama dengan pilihan di form tambah produk). Kategori menentukan admin & grup GOX (`kategori.md`, `data/tarif.json`). Bila user belum tahu, **jangan buka browser/`pesaing.js`** (calon penjual belum punya sesi): pakai aturan offline kategori ambigu di bawah, lalu minta user mengonfirmasi jalur di form tambah produk.
+   - **Kategori ambigu (offline)**: hitung **semua kandidat jalur** dan tampilkan rentangnya, jangan memilih satu diam-diam. Kandidat diambil dari `data/tarif.json` → `admin_konflik` dan `gox.grup_konflik` (nama jenis yang sama di beberapa L1/L2, mis. "Kaos": Fashion Bayi & Anak 9,00% / Pakaian Pria > Atasan 8,25% / Pakaian Wanita > Atasan 8,25%). Jalankan `harga.js` per kandidat dan laporkan harga minimum terendah–tertinggi. Bila user hanya tahu L1/L2: `harga.js` menerimanya bila semua turunan seragam (label "diturunkan dari induk"); bila campuran, pesan error menyebut rentang admin (mis. "Pakaian Wanita: admin 8,25–10%") → hitung dengan `--admin` batas bawah dan batas atas.
+2. **Hitung harga jual minimum** dengan `harga.js` (offline, tidak butuh login). **Target bersih = HPP + untung per pcs**, bukan untung saja. Contoh: modal Rp35.000 + untung Rp15.000 → `--target 50000`, atau biarkan skrip menjumlah: `--hpp 35000 --untung 15000`. Dengan `--hpp`, skrip menolak target/bersih di bawah modal ("DI BAWAH MODAL / target-HPP tidak konsisten", exit 2).
+   Perintah default calon penjual memakai **`--pph22`** (angka konservatif) dan menampilkan juga angka tanpa PPh:
    ```
-   node scripts/harga.js --kategori "L1 > L2 > L3" --target <bersih/pcs> [--qty <min beli>] [--berat <gram> --dim PxLxT]
-   node scripts/harga.js --kategori "L1 > L2 > L3" --gox --target <bersih/pcs>          # bila ikut Gratis Ongkir XTRA
-   node scripts/harga.js --admin <persen> --gox-grup <A..H> --gox --target 30000         # bila jalur kategori belum pasti
+   node scripts/harga.js --kategori "L1 > L2 > L3" --hpp <modal/pcs> --untung <untung/pcs> --pph22 [--qty <min beli>] [--berat <gram> --dim PxLxT]
+   node scripts/harga.js --kategori "L1 > L2 > L3" --hpp <modal/pcs> --untung <untung/pcs> --pph22 --gox      # bila ikut Gratis Ongkir XTRA
+   node scripts/harga.js --kategori "L1 > L2 > L3" --hpp <modal/pcs> --untung <untung/pcs>                    # tanpa PPh (bila bebas pungut)
+   node scripts/harga.js --admin <persen> --gox-grup <A..H> --gox --target 30000                              # bila jalur kategori belum pasti
    ```
-   Contoh sintetis: `--admin 8 --gox-grup F --gox --target 30000` → harga rekomendasi Rp37.899 (admin 8% + GOX F 9,5%). Persen admin Non-Star/Star/Mall dan GOX per kategori ada di `biaya.md`; selalu tampilkan komponen dan tanggal tarif.
-3. **Bandingkan dengan pasar**: harga per unit produk sejenis (edu 21232: "harga kompetitif"). Bila harga minimum > harga pasar: ubah isi paket (qty/bundle, `strategi.md` §1.1), cari HPP lebih rendah, atau pilih produk lain. Jangan menurunkan target bersih di bawah HPP + biaya.
+   PPh 22 0,5% (sejak 2-10-2026) **tidak dipungut** bila penjual orang pribadi dengan omzet ≤ Rp500 jt/tahun yang sudah mengunggah Surat Pernyataan, atau punya SKB; badan usaha selalu dipungut (`biaya.md`, edu 27810). Tanpa `--pph22`, keluaran `harga.js` memuat catatan "PPh 22 belum dihitung".
+   Contoh sintetis A (tanpa HPP): `--admin 8 --gox-grup F --gox --target 30000` → harga rekomendasi Rp37.899 (admin 8% + GOX F 9,5% + proses Rp1.250/pesanan).
+   Contoh sintetis B (dengan HPP, tarif Non-Mall 11-12-2026): kaos wanita `--kategori "Pakaian Wanita > Atasan > Kaos" --hpp 35000 --untung 15000`:
+
+   | Skenario | Harga minimum | Bersih/pcs |
+   |---|---|---|
+   | tanpa GOX, tanpa PPh | Rp55.899 | Rp50.037 |
+   | tanpa GOX, + PPh 22 | Rp56.199 | Rp50.032 |
+   | dengan GOX E 9%, tanpa PPh | Rp61.999 | Rp50.054 |
+   | dengan GOX E 9%, + PPh 22 | Rp62.399 | Rp50.073 |
+
+   Persen admin Non-Star/Star/Mall dan GOX per kategori ada di `biaya.md`; selalu tampilkan komponen (`komp`, sudah termasuk proses Rp1.250/pesanan), rincian Rupiah (`rekomendasi.rincian`) dan tanggal tarif.
+3. **Bandingkan dengan pasar**: **tanyakan harga pasar ke user**; user mengecek sendiri di aplikasi Shopee (harga per unit produk sejenis, 3–5 toko teratas). Skill **tidak** memakai `pesaing.js` atau browser untuk calon penjual. Bila harga minimum > harga pasar: ubah isi paket (qty/bundle, `strategi.md` §1.1), cari HPP lebih rendah, atau pilih produk lain. Jangan menurunkan target bersih di bawah HPP + biaya. Setelah toko ada, simpan angka user sebagai `harga_pasar` per produk di `profil.json` (lihat §2.5).
 4. **Ongkir & berat**: berat/dimensi riil menentukan Ukuran Khusus (≥5 kg / sisi ≥60 cm / ≥20.000 cm³ → GOX lebih tinggi, `operasional.md` §4).
-5. **Ringkas keputusan**: tabel per produk (harga minimum tanpa GOX, dengan GOX, harga pasar, selisih) + rekomendasi program (§2.2).
+5. **Ringkas keputusan** dengan templat §2.3.
 
 ### 2.2 Syarat, biaya, program di awal
 | Hal | Fakta | Sumber |
@@ -71,6 +85,34 @@ Tanpa Seller Centre, skill hanya konsultasi; **tidak ada** analisa toko, tidak a
 | Star | ≥20 pesanan (atau ≥Rp20 jt) dan ≥10 pembeli per 30 hari + metrik kesehatan | `kesehatan-akun.md` §1.1 |
 
 Saran default untuk toko baru: **GOX ya bila harga dengan GOX masih ≤ harga pasar** (edu 21232 menyebut GOX & Promo XTRA sebagai cara tercepat pesanan pertama); Promo XTRA / free trial ditimbang setelah ada pesanan (biaya 4,5% dari omzet yang belum ada, dan trial butuh pesanan 7 hari) [cek].
+
+### 2.3 Templat jawaban calon penjual
+Jawaban pertama ke calon penjual maksimal satu layar:
+```
+Harga minimum <produk> (<jalur kategori>, tarif per <tanggal>):
+- Tanpa Gratis Ongkir XTRA: Rp<…>  (bersih Rp<…>/pcs = modal Rp<HPP> + untung Rp<…>)
+- Dengan Gratis Ongkir XTRA (grup <X> <…>%): Rp<…>
+- Harga pasar (dari Anda): Rp<…> → <masuk / terlalu mahal Rp<…>>
+Biaya wajib: admin <…>% + proses Rp1.250/pesanan<; PPh 22 0,5% bila tidak bebas pungut>.
+Biaya opsional: Gratis Ongkir XTRA <…>%, Promo XTRA 4,5% (nanti, setelah ada pesanan).
+Pertanyaan: 1) <mis. berapa min. beli per pesanan?> 2) <mis. apakah Anda sudah punya Surat Pernyataan PPh / omzet < Rp500 jt?>
+```
+Aturan: angka utama **selalu dua** (dengan dan tanpa GOX); daftar biaya wajib/opsional ≤5 baris; tutup dengan 1–2 pertanyaan lanjutan, bukan daftar panjang. Kategori ambigu → tulis rentang (§2.1 no. 1), bukan satu angka.
+
+### 2.4 Templat tahap nol: "minggu ini ngapain?"
+Untuk toko tahap **nol/awal** (§1) yang bertanya rencana mingguan. Maksimal **3 prioritas per hari**, diambil dari §3:
+```
+Senin–Selasa: 1) <fondasi §3.1, mis. lengkapi atribut 5 SKU> 2) <…> 3) <…>
+Rabu–Kamis:   1) <dorongan §3.2, mis. Voucher Pembeli Baru 5% maks Rp5rb> 2) <…> 3) <…>
+Jumat–Minggu: 1) <Naikkan Produk jam ramai> 2) <balas chat ≤12 jam> 3) <…>
+Jangan dulu: iklan berbayar, Promo XTRA, diskon besar/flash sale, menambah >10 SKU, kampanye bersyarat riwayat, "jasa naikkan rating".
+```
+Angka diskon/voucher di templat **wajib** diambil dari `harga.js --harga <harga> --target <HPP+untung> --ruang` (ruang diskon Rp/% yang masih menjaga target), bukan ditebak. Contoh sintetis: kaos Rp69.000 dengan GOX, HPP Rp35.000 + untung Rp15.000 → ruang diskon Rp7.067 (10,2%).
+
+### 2.5 Field `harga_pasar` di `profil.json`
+Opsional per baris produk: `"harga_pasar": 59000` (Rp per pcs, angka yang dicek user sendiri di aplikasi). `harga.js --profil` lalu menambah kolom **"Dengan GOX vs pasar"**: harga rekomendasi bila ikut GOX dibanding harga pasar (selisih %). Positif = harga dengan GOX di atas pasar → pertimbangkan tanpa GOX, paket, atau HPP lebih rendah (§2.2 saran default). Field lain yang dibaca per baris: `target`, `qty`, `hpp`, `untung` (Rp/pcs; target = `hpp` + `untung` bila `target` kosong; `target` baris menang), `harga`, `harga_baru` (Rp; rencana harga baru per SKU, dibulatkan ke **bawah** ke …99 lalu dinilai tanpa toleransi seperti `--turun-pct`), `kategori`/`admin`/`gox_grup`, `ukuran`, `po`/`umur_produk`. `--harga-baru` global ditolak di mode `--profil` (satu harga untuk semua SKU tidak masuk akal): isi `harga_baru` per baris, atau pakai `--turun-pct` untuk penurunan persen yang sama.
+
+Asumsi konservatif tumpukan promo (berlaku juga di mode satu produk): skenario **cashback koin** dihitung tanpa syarat min. belanja (koin dianggap selalu terpakai); skenario **"+ produk lain"** (subtotal < min. belanja) membebankan biaya proses Rp1.250/pesanan dan batas GOX per pesanan penuh ke SKU ini. Bersih sebenarnya bisa sedikit lebih tinggi.
 
 ---
 

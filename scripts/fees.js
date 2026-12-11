@@ -18,7 +18,11 @@ function tanggalIso(t) {
 function komponen(opt = {}) {
   const tgl = tanggalIso(opt.tanggal), mall = !!opt.mall, sejak = d => !d || tgl >= d, k = [];
   let admin = opt.admin != null ? Number(opt.admin) : adminDariKategori(opt.kategori, { mall });
-  if (admin == null || !Number.isFinite(admin)) throw new Error(`Persen admin${mall ? ' Mall' : ''} tidak diketahui: isi --admin <persen>${mall ? ' (--admin-mall di --banding-segmen)' : ''} atau jalur --kategori "L1 > L2 > L3" yang lebih lengkap.`);
+  if (admin == null || !Number.isFinite(admin)) {
+    const kd = opt.admin == null && opt.kategori ? kandidatKategori(opt.kategori, { mall }) : null;
+    const rentang = kd && kd.min !== kd.maks ? ` Kategori ini campuran: admin ${String(kd.min).replace('.', ',')}–${String(kd.maks).replace('.', ',')}% di ${kd.entri} subkategori; hitung batas atas & bawah (--admin) bila jalur belum pasti.` : '';
+    throw new Error(`Persen admin${mall ? ' Mall' : ''} tidak diketahui: isi --admin <persen>${mall ? ' (--admin-mall di --banding-segmen)' : ''} atau jalur --kategori "L1 > L2 > L3" yang lebih lengkap.${rentang}`);
+  }
   if (opt.umk && sejak(P.umk.berlaku_mulai)) admin *= P.umk.faktor_admin; // insentif UMK 50% biaya admin (SAPA UMKM)
   k.push({ nama: 'admin', pct: admin });
   if (mall) k.push({ nama: 'pembayaran mall', ...P.mall_pembayaran });
@@ -67,20 +71,57 @@ function cariLevel(kat, daftar, ganda = []) {
     const l = lv[i];
     const kand = ganda.filter(cocok(l, i)).concat(daftar.filter(cocok(l, i))); // jenis sama di 2 sub satu L1: utamakan sub yang ada di jalur
     const hit = kand.find(a => a.sub && low.includes(a.sub.toLowerCase())) || kand[0];
-    if (hit) return hit;
+    if (hit) return { ...hit, cocok: l };
   }
   return null;
 }
+
+// Jalur L1 atau L1 > L2 (atau L3 yang tidak dikenal di bawah L2 yang dikenal): diterima bila SEMUA turunannya punya nilai `kunci` sama
+// (admin atau grup GOX) -> { [kunci], label: '... (diturunkan dari induk)' }. Turunan bertarif campuran -> null (tetap ditolak).
+function turunan(kat, daftar, ganda = [], kunci) {
+  const lv = String(kat || '').split('>').map(s => s.trim()).filter(Boolean);
+  if (!lv.length) return null;
+  const l1 = lv[0].toLowerCase(), l2 = lv[1]?.toLowerCase();
+  const semua = daftar.concat(ganda);
+  const anak = semua.filter(e => {
+    if (e.induk?.toLowerCase() !== l1) return !e.induk && !l2 && rx(e.pola).test(lv[0]); // entri L1 utuh
+    if (!l2) return true;
+    return e.sub ? e.sub.toLowerCase() === l2 : rx(e.pola).test(lv[1]);
+  });
+  const nilai = [...new Set(anak.map(e => e[kunci]))];
+  if (!anak.length || nilai.length !== 1) return null;
+  const jalur = lv.slice(0, l2 ? 2 : 1).join(' > ');
+  return { [kunci]: nilai[0], label: `${jalur} (diturunkan dari induk: ${anak.length} entri turunan sama)`, turunan: true };
+}
+// Rentang nilai di bawah jalur L1/L2 yang campuran (untuk pesan error & aturan offline "hitung semua kandidat").
+function kandidatKategori(kat, { mall } = {}) {
+  const lv = String(kat || '').split('>').map(s => s.trim()).filter(Boolean);
+  if (!lv.length) return null;
+  const l1 = lv[0].toLowerCase(), l2 = lv[1]?.toLowerCase(), t = tabelAdmin(mall);
+  const anak = t.admin_kategori.concat(t.admin_kategori_ganda || []).filter(e => e.induk?.toLowerCase() === l1 && (!l2 || (e.sub ? e.sub.toLowerCase() === l2 : rx(e.pola).test(lv[1]))));
+  if (!anak.length) return null;
+  const v = anak.map(e => e.admin);
+  return { min: Math.min(...v), maks: Math.max(...v), entri: anak.length };
+}
 const tabelAdmin = mall => (mall ? T.mall : T);
 const tabelGrup = lama => (lama ? T.gox.lama : T.gox);
-const adminDariKategori = (kat, { mall } = {}) => cariLevel(kat, tabelAdmin(mall).admin_kategori, tabelAdmin(mall).admin_kategori_ganda)?.admin ?? null;
-const grupDariKategori = (kat, { lama } = {}) => cariLevel(kat, tabelGrup(lama).grup_kategori, tabelGrup(lama).grup_kategori_ganda)?.grup ?? null;
+const cariAdmin = (kat, mall) => { const t = tabelAdmin(mall); return cariLevel(kat, t.admin_kategori, t.admin_kategori_ganda) || turunan(kat, t.admin_kategori, t.admin_kategori_ganda, 'admin'); };
+const cariGrup = (kat, lama) => { const t = tabelGrup(lama); return cariLevel(kat, t.grup_kategori, t.grup_kategori_ganda) || turunan(kat, t.grup_kategori, t.grup_kategori_ganda, 'grup'); };
+const adminDariKategori = (kat, { mall } = {}) => cariAdmin(kat, mall)?.admin ?? null;
+const grupDariKategori = (kat, { lama } = {}) => cariGrup(kat, lama)?.grup ?? null;
+// Label baris tabel + level jalur user yang cocok (path L3), mis. "Pakaian Wanita > Atasan > Kaos".
+function jalurLabel(hit) {
+  if (!hit) return null;
+  if (hit.turunan) return hit.label;
+  const base = String(hit.label).replace(/^(sub|kategori):\s*/, '');
+  return hit.cocok && base.split('>').pop().trim().toLowerCase() !== hit.cocok.toLowerCase() ? `${base} > ${hit.cocok}` : base;
+}
 // Baris tabel yang cocok (untuk ditampilkan ke user sebagai bukti).
 const goxLama = (tanggal, mall) => tanggalIso(tanggal) < (mall ? T.gox.berlaku_mulai_mall : T.gox.berlaku_mulai);
 function labelKategori(kat, { mall, tanggal } = {}) {
   const lama = goxLama(tanggal, mall);
-  const g = cariLevel(kat, tabelGrup(lama).grup_kategori, tabelGrup(lama).grup_kategori_ganda)?.label;
-  return { admin: cariLevel(kat, tabelAdmin(mall).admin_kategori, tabelAdmin(mall).admin_kategori_ganda)?.label ?? null, gox: g ? g + (lama ? ' (pemetaan lama)' : '') : null };
+  const g = jalurLabel(cariGrup(kat, lama));
+  return { admin: jalurLabel(cariAdmin(kat, mall)), gox: g ? g + (lama ? ' (pemetaan lama)' : '') : null };
 }
 
 // Rupiah per komponen dibulatkan terpisah ke rupiah terdekat, 0,5 naik (cocok dengan rincian penghasilan nyata).
@@ -225,5 +266,5 @@ function bandingSegmen({ harga, target, qty = 1, adminMall, ...o }) {
 const r = x => Math.round(x);
 const rp = x => 'Rp' + Math.round(x).toLocaleString('id-ID');
 
-module.exports = { T, komponen, hitung, hargaUntuk, verdict, adminDariKategori, grupDariKategori, labelKategori, cariLevel, tanggalIso, poBebas, rp,
+module.exports = { T, komponen, hitung, hargaUntuk, verdict, adminDariKategori, grupDariKategori, labelKategori, cariLevel, turunan, kandidatKategori, tanggalIso, poBebas, rp,
   tumpuk, ruangDiskon, amsMaks, roasBep, ukuranDariDimensi, umurTarif, vip, grosir, bandingSegmen, KOMBINASI };

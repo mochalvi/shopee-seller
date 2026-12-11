@@ -14,13 +14,17 @@ const BANTUAN = `Iklan Shopee: snapshot, preflight top up, BEP, pengaman ubah, m
   node iklan.js preflight --shop <id> [--profil <profil.json>] [--hpp <file.json>] [--file <snapshot>]
         WAJIB sebelum menyarankan top up. BLOKIR bila ada kampanye berjalan dengan modal/periode tak terbatas
         atau ROAS bawah < BEP efektif; mencetak daftar persetujuan per kampanye.
-  node iklan.js bep --harga <Rp> --hpp <Rp> [--qty 1] [--rek <ROAS p50>] [--batas 30]  + opsi biaya harga.js:
+  node iklan.js bep --harga <Rp> --hpp <Rp> [--qty 1] [--rek <ROAS p50>] [--batas 30] [--mulai YYYY-MM-DD] [--sampai YYYY-MM-DD]  + opsi biaya harga.js:
+        Periode (bawaan: hari ini s.d. +30 hari) yang melewati tanggal perubahan tarif di data/tarif.json (mis. GOX Mall 01-01-2027)
+        = BEP dihitung juga sesudah perubahan; yang dipakai BEP efektif TERTINGGI (juga di preflight/ubah/bep --shop).
         --admin <%> | --kategori "L1 > L2 > L3"  --gox [--gox-grup A..H] [--ukuran khusus] --promo-xtra | --promo-xtra-plus
         --mall --pph22 --umk --iklan-gox --kanal live|video
   node iklan.js bep --shop <id> [--profil <profil.json>] [--hpp <file.json>]   BEP semua produk dari hpp di profil
-  node iklan.js ubah --shop <id> --kampanye <campaign_id> (--roas <baru> | --modal <Rp baru>) [--terakhir-ubah YYYY-MM-DD]
-        (offline tanpa snapshot: --tipe gmv-max|otomatis|live|lama --mulai YYYY-MM-DD --lama <nilai lama> [--rek <p50>] [--per-produk] [--cps])
-  node iklan.js modal --jenis <jenis> [--hari <simulasi; bawaan = fase belajar>] [--rencana <Rp/hari>] [--shop <id>]   jenis: @JENIS@
+  node iklan.js ubah --shop <id> --kampanye <campaign_id> (--roas <baru> | --modal <Rp target>) [--terakhir-ubah YYYY-MM-DD] [--roas-user <ROAS>]
+        (offline tanpa snapshot: --tipe gmv-max|otomatis|live|lama --mulai YYYY-MM-DD --lama <nilai lama> [--rek <p50>] [--per-produk] [--cps]
+         [--bep <ROAS BEP efektif>] [--roas-aktual <ROAS 7 hari>])
+        --modal: tangga naik/turun <= 20%/hari menuju target, untung/hari di ROAS aktual / user / BEP (biaya iklan + PPN 11%), ambang berhenti.
+  node iklan.js modal --jenis <jenis> [--hari <simulasi; bawaan = fase belajar>] [--rencana <Rp/hari>] [--shop <id>]   jenis: @JENIS@ (gmv_max = gmv-max)
   node iklan.js hemat-gox --penjualan <Rp 30 hari> --biaya <Rp 30 hari> [--bonus <Rp>] [--proteksi <Rp>]
         [--grup A..H] [--ukuran khusus] [--target 4] [--roas <ROAS iklan>] [--bep <ROAS BEP efektif>]   (atau --shop <id>)
   node iklan.js mingguan --shop <id> [--profil ...] [--hpp ...] [--file <snapshot>]
@@ -146,14 +150,42 @@ function ringkas(D = {}, tanggal = null) {
 // HPP isian user (profil/--hpp): angka, atau teks Rp gaya Indonesia ("13.000", "Rp13.000", "13.000,5"). Tidak valid -> NaN.
 const hppRp = v => (typeof v === 'number' ? v : Number(String(v).replace(/^\s*rp\.?/i, '').replace(/[.\s]/g, '').replace(',', '.')));
 
-function bepItem(it, program = {}) {
+// Tanggal perubahan tarif dari data/tarif.json (gox.berlaku_mulai[_mall], program.*.berlaku_mulai) -> [{tanggal, label}] urut naik.
+function perubahanTarif(T = f.T) {
+  const L = [];
+  if (T.gox?.berlaku_mulai) L.push({ tanggal: T.gox.berlaku_mulai, label: 'tarif GOX Non-Mall', mall: false });
+  if (T.gox?.berlaku_mulai_mall) L.push({ tanggal: T.gox.berlaku_mulai_mall, label: 'tarif GOX Mall', mall: true });
+  for (const [kk, v] of Object.entries(T.program || {})) if (v && typeof v === 'object' && v.berlaku_mulai) L.push({ tanggal: v.berlaku_mulai, label: `program ${kk}` });
+  return L.sort((x, y) => x.tanggal.localeCompare(y.tanggal));
+}
+// Tanggal hitung untuk periode [mulai, akhir] (akhir null = tak terbatas): mulai + tiap perubahan tarif sesudah mulai s.d. akhir.
+function tanggalHitung(mulai, akhir = null, T = f.T) {
+  const m = f.tanggalIso(mulai), out = [{ tanggal: m, label: 'awal periode' }];
+  for (const x of perubahanTarif(T)) if (x.tanggal > m && (akhir == null || x.tanggal <= akhir) && !out.some(o => o.tanggal === x.tanggal)) out.push({ tanggal: x.tanggal, label: x.label });
+  return out;
+}
+// Jalankan hitung(tanggal) di tiap tanggal periode; pakai hasil dengan BEP efektif TERTINGGI. per_tanggal hanya bila > 1 tanggal.
+function bepTertinggi(hitung, mulai, akhir = null) {
+  const T = tanggalHitung(mulai, akhir), hasil = [];
+  for (const t of T) { try { const b = hitung(t.tanggal); if (b) hasil.push({ ...t, b }); } catch (e) { hasil.push({ ...t, b: { error: e.message } }); } }
+  const ok = hasil.filter(h => adaBep(h.b));
+  if (!ok.length) return hasil[0]?.b ?? null;
+  const top = ok.reduce((x, y) => (y.b.efektif > x.b.efektif ? y : x));
+  if (hasil.length < 2) return top.b;
+  const per = hasil.map(h => ({ tanggal: h.tanggal, label: h.label, efektif: h.b?.efektif ?? null, error: h.b?.error }));
+  const awal = per[0].efektif, beda = per.some(x => x.efektif != null && awal != null && Math.abs(x.efektif - awal) > 1e-9);
+  return { ...top.b, periode: { mulai: T[0].tanggal, akhir }, per_tanggal: per, dipakai_tanggal: top.tanggal,
+    catatan_tarif: beda ? `BEP efektif berubah dalam periode: ${per.map(x => `${x.tanggal} ${x.efektif ?? 'error'}${x.label !== 'awal periode' ? ` (${x.label})` : ''}`).join(' → ')}; dipakai tertinggi ${top.b.efektif}.` : null };
+}
+
+function bepItem(it, program = {}, { tanggal } = {}) {
   if (Number(it.bep) > 0) return { bep: Number(it.bep), efektif: r2(Number(it.bep) * PPN), sumber: 'bep diisi user' };
   if (!(Number(it.harga) > 0) || it.hpp == null || it.hpp === '') return null;
   const modal = hppRp(it.hpp);
   // Batas kepercayaan: hpp salah ketik tidak boleh lolos sebagai BEP (NaN/negatif dulu = LAYAK palsu).
   if (!Number.isFinite(modal) || modal < 0) return { error: `hpp tidak valid: ${JSON.stringify(it.hpp)} (isi angka Rp per pcs, mis. 13000)` };
   const komp = f.komponen({ admin: it.admin, kategori: it.kategori, goxGrup: it.gox_grup, ukuran: it.ukuran, mall: program.mall, gox: program.gox,
-    promoXtra: program.promo_xtra, promoXtraPlus: program.promo_xtra_plus, pph22: program.pph22, umk: program.umk, iklanGox: program.iklan_gox, kanal: it.kanal });
+    promoXtra: program.promo_xtra, promoXtraPlus: program.promo_xtra_plus, pph22: program.pph22, umk: program.umk, iklanGox: program.iklan_gox, kanal: it.kanal, tanggal });
   return bep({ harga: Number(it.harga), qty: Number(it.qty) || 1, hpp: modal, komp, sumber: modal === 0 ? 'hpp (hpp 0 = modal nol? [cek])' : 'hpp' });
 }
 
@@ -178,7 +210,8 @@ function putusan(efektif, rekomendasi, batas = DEF.roas.maksProduk, R = DEF.roas
 
 // Peta item_id -> BEP dari profil.json (produk[], satu baris per variasi) dan/atau file --hpp ({ "<item_id>": {hpp|bep,...} } atau format profil).
 // Beberapa variasi satu produk: dipakai BEP efektif TERTINGGI (konservatif); variasi tanpa hpp disebut di `sumber`.
-function petaBep(profil, hpp) {
+// periode {mulai, akhir}: BEP tiap produk = tertinggi di tiap tanggal perubahan tarif dalam periode (akhir null = tak terbatas).
+function petaBep(profil, hpp, periode = null) {
   const prog = { ...(profil?.program || {}), ...(hpp?.program || {}) }, base = new Map();
   const kunci = p => `${p.item_id}:${p.model_id ?? ''}`;
   for (const p of arr(profil?.produk)) base.set(kunci(p), { ...p });
@@ -202,7 +235,7 @@ function petaBep(profil, hpp) {
   for (const it of base.values()) {
     const id = String(it.item_id);
     try {
-      const b = bepItem(it, prog);
+      const b = periode?.mulai ? bepTertinggi(t => bepItem(it, prog, { tanggal: t }), periode.mulai, periode.akhir ?? null) : bepItem(it, prog);
       if (!b) { tanpa[id] = (tanpa[id] || 0) + 1; continue; }
       if (b.error) { out[id] = b; continue; } // satu variasi hpp tidak valid -> produk tidak punya BEP (BLOKIR), jangan ditutupi variasi lain
       if (!out[id] || (!out[id].error && b.efektif > out[id].efektif)) out[id] = b;
@@ -234,13 +267,15 @@ function bepKampanye(kp, peta) {
 }
 
 // --- Preflight top up (L1) ---
-function preflight(R, peta, { hariIni = k.tanggalWIB() } = {}) {
+const wibTeks = iso => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} WIB` : '–');
+// petaKampanye(kp) opsional: peta BEP untuk periode kampanye itu sendiri (hari ini s.d. akhir kampanye); bawaan = peta.
+function preflight(R, peta, { hariIni = k.tanggalWIB(), petaKampanye = null } = {}) {
   const K = R.konfig || konfig(), blok = [], peringatan = [], persetujuan = [], dijeda = [];
   if (R.tanggal !== hariIni) blok.push(`Snapshot bertanggal ${R.tanggal || '?'}, bukan hari ini (${hariIni}). Jalankan "iklan.js snapshot" dulu.`);
   if (Object.keys(R.error || {}).some(x => x === 'kampanye')) blok.push('Daftar kampanye gagal dibaca: tidak bisa menilai risiko.');
   for (const kp of R.kampanye) {
     if (!['ongoing', 'scheduled'].includes(kp.state)) { if (kp.state === 'paused') dijeda.push(kp); continue; }
-    const b = bepKampanye(kp, peta), masalah = [], saran = [];
+    const b = bepKampanye(kp, petaKampanye ? petaKampanye(kp) : peta), masalah = [], saran = [];
     if (kp.modal_tak_terbatas) { masalah.push('modal Tak Terbatas'); saran.push(`pasang modal harian (min ${rp(K.modal[kp.jenis] ?? K.modal['gmv-max'])})`); }
     if (kp.periode_tak_terbatas) { masalah.push('periode tanpa tanggal akhir'); saran.push('pasang tanggal berakhir'); }
     if (!b) { masalah.push('BEP tidak diketahui (isi hpp produk di profil)'); saran.push('isi HPP lalu ulangi preflight'); }
@@ -250,9 +285,15 @@ function preflight(R, peta, { hariIni = k.tanggalWIB() } = {}) {
       saran.push(ceil1(b.efektif) > (kp.item_id ? K.roas.maksProduk : K.roas.maks) ? 'JEDA (BEP di atas batas target ROAS)' : `jeda, atau ubah ke GMV Max ROAS target >= ${ceil1(b.efektif)}`);
     }
     if (masalah.length) blok.push(`Kampanye ${kp.id} (${kp.mode}, ${kp.judul}): ${masalah.join('; ')}.`);
+    // ROAS aktual 7 hari & serapan modal (biaya 7 hari ÷ modal harian × 7) dari laporan kampanye snapshot.
+    const L = kp.laporan, serapan = kp.modal_harian && L?.biaya != null ? r1(L.biaya / (kp.modal_harian * 7) * 100) : null;
+    if (b && L?.roas != null && L.biaya > 0 && L.roas < b.efektif && !masalah.length) peringatan.push(`Kampanye ${kp.id} (${kp.judul}): ROAS aktual 7 hari ${L.roas} < BEP efektif ${tk(b.efektif)} walau target/ROAS bawah ${kp.roas_bawah} di atas BEP: rugi berjalan, pertimbangkan jeda.`);
+    if (b?.catatan_tarif) peringatan.push(`Kampanye ${kp.id}: ${b.catatan_tarif}`);
+    if (serapan != null && serapan > 100) peringatan.push(`Kampanye ${kp.id} (${kp.judul}): serapan modal ${serapan}% (> 100%) [cek]: biaya 7 hari melebihi modal harian sekarang × 7. Kemungkinan modal baru diturunkan, Campaign Surge/Modal Dinamis menaikkan belanja, atau laporan bukan 7 hari; cocokkan di halaman Iklan.`);
     persetujuan.push({ id: kp.id, judul: kp.judul, mode: kp.mode, modal: kp.modal_harian ?? (kp.modal_tak_terbatas ? 'Tak Terbatas' : `total ${rp(kp.modal_total)}`),
       modal_harian: kp.modal_harian, modal_total: kp.modal_total, hari_belajar: K.belajar[kp.belajar] ?? K.belajar.lama,
-      periode: kp.periode_tak_terbatas ? 'tak terbatas' : k.wib(kp.akhir), roas_bawah: kp.roas_bawah, bep_efektif: b?.efektif ?? null,
+      periode: kp.periode_tak_terbatas ? 'tak terbatas' : k.wib(kp.akhir), roas_bawah: kp.roas_bawah, roas_7h: L?.roas ?? null, serapan_modal_pct: serapan, bep_efektif: b?.efektif ?? null,
+      berhenti: b && adaBep(b) && b.efektif !== Infinity ? `jeda bila ROAS 7 hari < ${b.efektif}` : null,
       status: masalah.length ? 'UBAH/JEDA DULU' : 'boleh jalan bila disetujui', masalah, saran });
   }
   if (R.surge?.aktif) peringatan.push(`Campaign Surge aktif${R.surge.nama ? ` (${R.surge.nama})` : ''}${R.surge.hari_kampanye ? ', hari ini campaign day' : ''}: target ROAS bisa diturunkan & modal +20% s.d. 5x/hari. Matikan di UI bila ROAS < BEP.`);
@@ -266,7 +307,12 @@ function preflight(R, peta, { hariIni = k.tanggalWIB() } = {}) {
   const saldo = aman.reduce((s, p) => s + (p.modal_harian ? p.modal_harian * p.hari_belajar : p.modal_total || 0), 0);
   const rencana = blok.length ? null : { modal_harian: modalHarian, modal_total: aman.reduce((s, p) => s + (p.modal_harian ? 0 : p.modal_total || 0), 0),
     hari: Math.max(0, ...aman.filter(p => p.modal_harian).map(p => p.hari_belajar)), saldo_dibutuhkan: saldo, bayar_termasuk_ppn: Math.round(Math.max(0, saldo - (R.saldo?.tersedia || 0)) * PPN) };
-  return { status: blok.length ? 'BLOKIR' : 'BOLEH_DENGAN_PERSETUJUAN', blok, peringatan, persetujuan, saldo: R.saldo, rencana_top_up: rencana };
+  // Bonus saldo: kedaluwarsa dalam WIB, terdekat dulu; yang lewat tidak ditampilkan.
+  const kini = Date.parse(hariIni + 'T00:00:00+07:00');
+  const bonus = arr(R.bonus_saldo).filter(x => x.kedaluwarsa && Date.parse(x.kedaluwarsa) >= kini).sort((x, y) => x.kedaluwarsa.localeCompare(y.kedaluwarsa))
+    .map(x => ({ ...x, kedaluwarsa_wib: wibTeks(x.kedaluwarsa), sisa_hari: Math.floor((Date.parse(x.kedaluwarsa) - kini) / 864e5) }));
+  if (bonus.length && bonus[0].sisa_hari <= 7) peringatan.push(`Bonus saldo ${rp(bonus[0].jumlah)} kedaluwarsa ${bonus[0].kedaluwarsa_wib} (${bonus[0].sisa_hari} hari lagi): habiskan lewat kampanye yang ROAS-nya >= BEP, jangan jadi alasan top up.`);
+  return { status: blok.length ? 'BLOKIR' : 'BOLEH_DENGAN_PERSETUJUAN', blok, peringatan, persetujuan, saldo: R.saldo, bonus_saldo: bonus, rencana_top_up: rencana };
 }
 
 // --- Pengaman ubah (K8) ---
@@ -301,20 +347,56 @@ function ubah(u, K = konfig(), sekarang = Date.now()) {
     if (u.rekomendasi && u.roas > K.roas.peringatan * u.rekomendasi) alasan.push(`Target ${u.roas} > ${K.roas.peringatan}x rekomendasi ${u.rekomendasi}: iklan nyaris tidak tayang.`);
     cek(kp.target_roas, u.roas, 'Target ROAS');
   }
+  let rencana = null;
   if (u.modal != null) {
     const min = K.modal[kp.jenis] ?? K.modal['gmv-max'];
     if (u.modal > 0 && u.modal < min) alasan.push(`Modal ${rp(u.modal)} < minimum ${rp(min)}.`);
     cek(kp.modal_harian, u.modal, 'Modal', K.ubah.turunModalPct);
+    rencana = rencanaModal({ lama: kp.modal_harian, target: u.modal, min, K, bep: u.bep, roasAktual: u.roasAktual ?? kp.laporan?.roas ?? null, roasUser: u.roasUser ?? null, hariIni, terakhirUbah: u.terakhirUbah ?? null });
   }
   const label = u.resmi ? 'aturan resmi config roi_two.cps (iklan CPS)' : 'default konservatif (panduan edu 17268 + config roi_two.cps; belum resmi untuk semua tipe)';
-  return { boleh: !alasan.length, keputusan: alasan.length ? 'TOLAK' : 'BOLEH', alasan, aturan: label, umur_hari: umur, fase_belajar_hari: belajar };
+  return { boleh: !alasan.length, keputusan: alasan.length ? 'TOLAK' : 'BOLEH', alasan, aturan: label, umur_hari: umur, fase_belajar_hari: belajar, ...(rencana ? { rencana_modal: rencana } : {}) };
+}
+
+// Untung/hari pada modal M dan ROAS r: penjualan M·r × margin (= 1/BEP) − biaya iklan M × PPN 11%. Di r = BEP efektif untung = 0.
+// Dihitung dari BEP efektif (= PPN ÷ margin) agar tepat 0 di titik impas: M × PPN × (r ÷ efektif − 1).
+const untungHari = (M, r, bep) => (r == null || !(bep?.efektif > 0) || bep.efektif === Infinity ? null : Math.round(M * PPN * (r / bep.efektif - 1)));
+// Tangga modal <= K.ubah.pct % per langkah naik (turun <= turunModalPct %), dibulatkan ke bawah Rp500 (langkah input), minimal modal minimum.
+// Langkah berjarak JARAK_LANGKAH hari (tiap langkah dinilai >= 3 hari sebelum langkah berikut; 7 hari bila dinilai dengan ROAS marjinal 7 hari).
+// Langkah pertama: hari ini, atau besok bila setelan sudah diubah hari ini (maks 1x/hari).
+const JARAK_LANGKAH = 3;
+function rencanaModal({ lama, target, min = 0, K = konfig(), bep = null, roasAktual = null, roasUser = null, hariIni = k.tanggalWIB(), terakhirUbah = null, jarak = JARAK_LANGKAH }) {
+  const tangga = [], naik = target >= (lama || 0), pct = naik ? K.ubah.pct : K.ubah.turunModalPct, langkah = 500;
+  const geser = terakhirUbah === hariIni ? 1 : 0, tgl = h => new Date(Date.parse(hariIni) + h * 864e5).toISOString().slice(0, 10);
+  if (lama > 0 && Math.abs(target - lama) > 1e-9) {
+    let m = lama;
+    for (let i = 1; i <= 60; i++) {
+      const cap = naik ? Math.floor(m * (1 + pct / 100) / langkah) * langkah : Math.ceil(m * (1 - pct / 100) / langkah) * langkah;
+      m = naik ? Math.min(target, cap) : Math.max(target, cap, min);
+      const h = geser + (i - 1) * jarak;
+      tangga.push({ langkah: i, hari_ke: h + 1, tanggal: tgl(h), modal: m });
+      if (m === target || (!naik && m === min)) break;
+    }
+  }
+  // Untung di modal target memakai ROAS yang sama dengan sekarang = [perkiraan] optimistis bila modal naik (ROAS marjinal biasanya lebih rendah, iklan.md §5.1).
+  // ROAS dari user belum dicocokkan dengan data = [cek] (iklan.md §5.1).
+  const skenario = [['ROAS aktual 7 hari', roasAktual, null], ['ROAS dari user', roasUser, '[cek] angka user, belum dicocokkan dengan laporan'], ['BEP efektif (impas)', bep?.efektif ?? null, null]].filter(([, r]) => r != null && Number.isFinite(r))
+    .map(([nama, r, cat]) => ({ nama, roas: r, catatan: cat, untung_per_hari_target: untungHari(target, r, bep), untung_per_hari_sekarang: lama > 0 ? untungHari(lama, r, bep) : null,
+      label_target: naik && Math.abs(target - (lama || 0)) > 1e-9 && !/BEP/.test(nama) ? '[perkiraan] optimistis: anggap ROAS tetap di modal lebih besar' : null }));
+  const ef = bep?.efektif;
+  const berhenti = ef != null && ef !== Infinity ? [`Tiap langkah dinilai minimal ${jarak} hari (tanggal tangga sudah berjarak ${jarak} hari; beri 7 hari bila menilai dengan ROAS marjinal 7 hari): bila ROAS 3 hari terakhir < ${ef} (BEP efektif), kembali ke modal langkah sebelumnya dan jangan naik lagi.`,
+    `ROAS 7 hari < ${ef} → jeda kampanye (user yang klik).`, `Nilai kenaikan dengan ROAS marjinal = Δpenjualan ÷ Δbiaya (7 hari sesudah vs sebelum naik) ≥ ${ef}; ROAS rata-rata yang masih di atas BEP bisa menutupi tambahan yang rugi.`]
+    : ['BEP tidak diketahui: isi hpp di profil (atau --bep) sebelum menaikkan modal.'];
+  return { dari: lama ?? null, target, arah: naik ? 'naik' : 'turun', pct_per_langkah: pct, jarak_hari: jarak, hari: tangga.length, hari_total: tangga.length ? tangga.at(-1).hari_ke : 0, tangga, bep_efektif: ef ?? null, bep_catatan: bep?.catatan_tarif ?? null, skenario, berhenti };
 }
 
 // --- Modal & saldo (K9) ---
 // Hari fase belajar per jenis (untuk batas bawah top up): otomatis 14, live 7, lainnya 7 (GMV Max, K9 INDEKS).
 const hariBelajar = (jenis, K) => (jenis === 'otomatis' ? K.belajar.otomatis : /^live/.test(jenis) ? K.belajar.live : K.belajar['gmv-max']);
 // hari = simulasi user (bawaan = fase belajar jenisnya); batas bawah selalu memakai fase belajar, terlepas dari hari.
+const normJenis = j => String(j ?? '').trim().toLowerCase().replace(/[_\s]+/g, '-');
 function modal({ jenis, hari = null, rencana = null }, K = konfig()) {
+  jenis = normJenis(jenis);
   const min = K.modal[jenis];
   if (min == null) throw new Error(`Jenis iklan tidak dikenal: ${jenis}. Pilih: ${Object.keys(K.modal).join(', ')}`);
   if (jenis === 'brand-max-total') return { jenis, min_total: min, bayar_termasuk_ppn: Math.round(min * PPN), catatan: 'Brand Max: minimum total kampanye (Mall terpilih).' };
@@ -418,7 +500,7 @@ async function kumpul(get, { awal, maksRek = 8, ref = () => crypto.randomUUID() 
   return { ...out, _error: err };
 }
 
-module.exports = { kumpul, DEF, PPN, JENIS, konfig, mode, lap, normKampanye, ringkas, bepItem, bep, putusan, petaBep, petunjukHpp, bepKampanye, preflight, riwayatUbah, ubah, modal, hariBelajar, hematGox, mingguan, pembanding };
+module.exports = { kumpul, DEF, PPN, JENIS, konfig, mode, lap, normKampanye, ringkas, perubahanTarif, tanggalHitung, bepTertinggi, rencanaModal, untungHari, normJenis, bepItem, bep, putusan, petaBep, petunjukHpp, bepKampanye, preflight, riwayatUbah, ubah, modal, hariBelajar, hematGox, mingguan, pembanding };
 
 // ================= CLI =================
 if (require.main !== module) return;
@@ -433,19 +515,30 @@ function seriSnapshot(shop) {
   const dir = c.dataDir(shop, 'iklan');
   return fs.readdirSync(dir).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x)).sort().map(x => path.join(dir, x));
 }
+const hariIniCli = () => (ada(a.sekarang) ? k.tanggalWIB(new Date(require('./operasional').parseSekarang(a.sekarang))) : k.tanggalWIB());
+const tglDari = ep => (ep ? k.tanggalWIB(new Date(ep * 1000)) : null);
+// Periode BEP untuk snapshot: hari ini s.d. akhir kampanye berjalan/terjadwal terlama (tak terbatas bila ada yang tanpa akhir).
+function periodeKampanye(R, mulai) {
+  const jalan = R.kampanye.filter(kp => ['ongoing', 'scheduled', 'paused'].includes(kp.state));
+  if (!jalan.length) return { mulai, akhir: new Date(Date.parse(mulai) + 30 * 864e5).toISOString().slice(0, 10) };
+  return { mulai, akhir: jalan.some(kp => kp.periode_tak_terbatas) ? null : jalan.map(kp => tglDari(kp.akhir)).sort().at(-1) };
+}
 function muat() {
   if (!a.shop && !ada(a.file)) throw new Error('Wajib --shop <shop_id> (atau --file <snapshot.json>).');
   const files = ada(a.file) ? [path.resolve(a.file)] : seriSnapshot(a.shop);
   if (!files.length) throw new Error(`Belum ada snapshot iklan untuk toko ${a.shop}. Jalankan: node iklan.js snapshot --port <p> --shop ${a.shop}`);
   const S = baca(files.at(-1)), R = ringkas(S.data, S.tanggal);
-  const shop = a.shop || S.shop_id;
-  return { R, peta: muatPeta(shop), files, shop };
+  const shop = a.shop || S.shop_id, periode = periodeKampanye(R, hariIniCli());
+  return { R, peta: muatPeta(shop, periode), files, shop, periode };
 }
-function muatPeta(shop) {
-  const prof = ada(a.profil) ? path.resolve(a.profil) : path.join(c.dataDir(shop), 'profil.json');
+function muatProfil(shop) {
+  const prof = ada(a.profil) ? path.resolve(a.profil) : shop ? path.join(c.dataDir(shop), 'profil.json') : null;
   if (ada(a.profil) && !fs.existsSync(prof)) throw new Error('Profil tidak ditemukan: ' + prof);
+  return prof && fs.existsSync(prof) ? baca(prof) : null;
+}
+function muatPeta(shop, periode = null) {
   if (a.hpp === true) throw new Error('--hpp butuh <file.json> (format: lihat --help).');
-  return petaBep(fs.existsSync(prof) ? baca(prof) : null, ada(a.hpp) ? baca(a.hpp) : null);
+  return petaBep(muatProfil(shop), ada(a.hpp) ? baca(a.hpp) : null, periode);
 }
 const opsiBiaya = () => ({ admin: des(a.admin), kategori: ada(a.kategori) ? a.kategori : undefined, goxGrup: ada(a['gox-grup']) ? a['gox-grup'] : undefined, ukuran: a.ukuran, mall: !!a.mall,
   gox: !!a.gox, promoXtra: !!a['promo-xtra'], promoXtraPlus: !!a['promo-xtra-plus'], pph22: !!a.pph22, umk: !!a.umk, iklanGox: !!a['iklan-gox'], kanal: ada(a.kanal) ? a.kanal : undefined });
@@ -466,7 +559,9 @@ function teksPreflight(o) {
   if (o.blok.length) L.push('**JANGAN top up dulu.** Alasan:', ...o.blok.map(x => '- ' + x), '');
   if (o.peringatan.length) L.push('Peringatan:', ...o.peringatan.map(x => '- ' + x), '');
   L.push(`Saldo tersedia ${rp(o.saldo?.tersedia)} (berbayar ${rp(o.saldo?.berbayar)}, bonus ${rp(o.saldo?.bonus)}).`, '', '## Persetujuan per kampanye (saldo diisi = semua kampanye berjalan langsung belanja)', '');
-  L.push(tabel(['Setuju?', 'Kampanye', 'Mode', 'Modal/hari', 'Periode', 'ROAS bawah', 'BEP efektif', 'Status', 'Saran'], o.persetujuan.map(p => ['[ ]', `${p.id} ${p.judul}`, p.mode, typeof p.modal === 'number' ? rp(p.modal) : p.modal, p.periode, p.roas_bawah, p.bep_efektif, p.status, p.saran.join('; ') || '–'])));
+  L.push(tabel(['Setuju?', 'Kampanye', 'Mode', 'Modal/hari', 'Periode', 'ROAS bawah', 'ROAS 7h', 'Serapan modal', 'BEP efektif', 'Status', 'Saran / berhenti'], o.persetujuan.map(p => ['[ ]', `${p.id} ${p.judul}`, p.mode, typeof p.modal === 'number' ? rp(p.modal) : p.modal,
+    p.periode === 'tak terbatas' ? p.periode : wibTeks(p.periode), p.roas_bawah, p.roas_7h, p.serapan_modal_pct != null ? `${p.serapan_modal_pct}%${p.serapan_modal_pct > 100 ? ' [cek]' : ''}` : null, p.bep_efektif, p.status, [...p.saran, p.berhenti].filter(Boolean).join('; ') || '–'])));
+  if (o.bonus_saldo?.length) L.push('', 'Bonus saldo: ' + o.bonus_saldo.map(b => `${rp(b.jumlah)} kedaluwarsa ${b.kedaluwarsa_wib} (${b.sisa_hari} hari)`).join('; ') + '.');
   if (o.rencana_top_up) L.push('', `Rencana (bila semua disetujui): modal harian ${rp(o.rencana_top_up.modal_harian)}/hari × fase belajar (maks ${o.rencana_top_up.hari} hari)${o.rencana_top_up.modal_total ? ` + modal total ${rp(o.rencana_top_up.modal_total)}` : ''} = ${rp(o.rencana_top_up.saldo_dibutuhkan)}; kekurangan dibayar termasuk PPN ±${rp(o.rencana_top_up.bayar_termasuk_ppn)}. Top up dilakukan user sendiri.`);
   return L.join('\n');
 }
@@ -476,43 +571,59 @@ c.main(async () => {
   if (!cmd || a.help) return console.log(BANTUAN.replace('@JENIS@', JENIS.join(', ')));
   if (cmd === 'snapshot') return snapshot();
   if (cmd === 'preflight') {
-    const { R, peta, shop } = muat(), o = preflight(R, peta), ph = petunjukHpp(peta, shop);
+    const { R, peta, shop, periode } = muat(), hi = hariIniCli(), cache = {};
+    const petaKampanye = kp => { const ak = kp.periode_tak_terbatas ? null : tglDari(kp.akhir), kk = String(ak); return (cache[kk] ??= muatPeta(shop, { mulai: hi, akhir: ak })); };
+    const o = preflight(R, peta, { hariIni: hi, petaKampanye }), ph = petunjukHpp(peta, shop);
+    o.periode_bep = periode;
     if (ph) o.petunjuk_hpp = ph;
     cetak(o, x => teksPreflight(x) + (ph ? '\n\n' + ph : '')); process.exitCode = o.status === 'BLOKIR' ? 2 : 0; return;
   }
+  const periodeCli = () => { const m = ada(a.mulai) ? f.tanggalIso(a.mulai) : hariIniCli(); return { mulai: m, akhir: ada(a.sampai) ? f.tanggalIso(a.sampai) : new Date(Date.parse(m) + 30 * 864e5).toISOString().slice(0, 10) }; };
   if (cmd === 'bep' && !ada(a.harga) && (ada(a.shop) || ada(a.profil))) {
-    const peta = muatPeta(a.shop), ph = petunjukHpp(peta, a.shop);
+    const per = periodeCli(), peta = muatPeta(a.shop, per), ph = petunjukHpp(peta, a.shop);
     if (ph) throw new Error(ph);
-    cetak(peta, x => tabel(['Produk', 'Bersih/pcs', 'HPP', 'Margin %', 'ROAS BEP', 'BEP efektif', 'Keputusan', 'Sumber'],
+    const catatan = Object.entries(peta).filter(([, b]) => b?.catatan_tarif).map(([id, b]) => `- ${id}: ${b.catatan_tarif}`);
+    cetak(peta, x => `Periode ${per.mulai} s.d. ${per.akhir} (BEP tertinggi bila tarif berubah di dalamnya).\n` + tabel(['Produk', 'Bersih/pcs', 'HPP', 'Margin %', 'ROAS BEP', 'BEP efektif', 'Keputusan', 'Sumber'],
       Object.entries(x).map(([id, b]) => [id, b.bersih != null ? rp(b.bersih) : null, b.hpp != null ? rp(b.hpp) : null, b.margin_pct, b.bep, b.efektif, b.error ? 'ERROR: ' + b.error : b.keputusan, b.sumber]))
-      + '\nProduk tanpa hpp/bep tidak tercantum. Target ROAS saran butuh rekomendasi p50: pakai bep --harga --hpp --rek.');
+      + (catatan.length ? '\nPerubahan tarif dalam periode:\n' + catatan.join('\n') : '') + '\nProduk tanpa hpp/bep tidak tercantum. Target ROAS saran butuh rekomendasi p50: pakai bep --harga --hpp --rek.');
     process.exitCode = Object.values(peta).some(b => b.error || b.keputusan === 'TIDAK LAYAK') ? 2 : 0; return;
   }
   if (cmd === 'bep') {
     const harga = rpNum(a.harga), hpp = rpNum(a.hpp);
     if (!(harga > 0) || hpp == null) throw new Error('Wajib --harga dan --hpp (Rp per pcs), atau --shop <id> untuk BEP semua produk dari hpp di profil.json.');
-    const o = bep({ harga, hpp, qty: Number(a.qty) || 1, komp: f.komponen(opsiBiaya()), rekomendasi: des(a.rek), batas: des(a.batas) ?? DEF.roas.maksProduk });
-    cetak(o, x => [`Harga ${rp(x.harga)} · bersih/pcs ${rp(x.bersih)} · HPP ${rp(x.hpp)} · margin sebelum iklan ${x.margin_pct}%`,
-      `ROAS BEP ${x.bep} · BEP efektif (+PPN 11%) ${x.efektif} · ACOS maks ${x.acos_maks_pct}%`, `Keputusan: ${x.keputusan}${x.target_saran ? ` · target ROAS saran ${x.target_saran}` : ''}`, ...x.alasan.map(s => '- ' + s)].join('\n'));
+    const per = periodeCli();
+    const o = bepTertinggi(t => bep({ harga, hpp, qty: Number(a.qty) || 1, komp: f.komponen({ ...opsiBiaya(), tanggal: t }), rekomendasi: des(a.rek), batas: des(a.batas) ?? DEF.roas.maksProduk }), per.mulai, per.akhir);
+    if (o?.error) throw new Error(o.error);
+    cetak(o, x => [`Harga ${rp(x.harga)} · bersih/pcs ${rp(x.bersih)} · HPP ${rp(x.hpp)} · margin sebelum iklan ${x.margin_pct}%${x.dipakai_tanggal ? ` (tarif ${x.dipakai_tanggal})` : ''}`,
+      `ROAS BEP ${x.bep} · BEP efektif (+PPN 11%) ${x.efektif} · ACOS maks ${x.acos_maks_pct}%`, x.catatan_tarif ? `Periode ${per.mulai} s.d. ${per.akhir}: ${x.catatan_tarif}` : '',
+      `Keputusan: ${x.keputusan}${x.target_saran ? ` · target ROAS saran ${x.target_saran}` : ''}`, ...x.alasan.map(s => '- ' + s)].filter(Boolean).join('\n'));
     process.exitCode = o.keputusan === 'TIDAK LAYAK' ? 2 : 0; return;
   }
   if (cmd === 'ubah') {
-    let kp, K = konfig(), terakhir = ada(a['terakhir-ubah']) ? f.tanggalIso(a['terakhir-ubah']) : null, rekom = des(a.rek), resmi = false;
+    let kp, K = konfig(), terakhir = ada(a['terakhir-ubah']) ? f.tanggalIso(a['terakhir-ubah']) : null, rekom = des(a.rek), resmi = false, bepK = des(a.bep) ? { bep: r2(des(a.bep) / PPN), efektif: des(a.bep), sumber: '--bep' } : null;
     if (ada(a.kampanye)) {
-      const { R, files } = muat(); K = R.konfig;
+      const { R, files, shop } = muat(); K = R.konfig;
       kp = R.kampanye.find(x => x.id === String(a.kampanye));
       if (!kp) throw new Error(`Kampanye ${a.kampanye} tidak ada di snapshot terbaru.`);
       const seri = files.map(fl => { const S = baca(fl); return { tanggal: S.tanggal, kampanye: ringkas(S.data).kampanye }; });
       terakhir = terakhir || riwayatUbah(seri, kp.id);
       rekom = rekom ?? (kp.item_id ? R.rek_item[kp.item_id]?.p50 : R.rek_toko?.p50);
+      // BEP kampanye untuk periodenya sendiri (hari ini s.d. akhir kampanye): tertinggi bila tarif berubah di dalamnya.
+      bepK = bepK ?? bepKampanye(kp, muatPeta(shop, { mulai: hariIniCli(), akhir: kp.periode_tak_terbatas ? null : tglDari(kp.akhir) }));
     } else {
-      const t = a.tipe || 'gmv-max', mulai = ada(a.mulai) ? Date.parse(f.tanggalIso(a.mulai) + 'T00:00:00+07:00') / 1000 : null;
+      const t = normJenis(a.tipe || 'gmv-max'), mulai = ada(a.mulai) ? Date.parse(f.tanggalIso(a.mulai) + 'T00:00:00+07:00') / 1000 : null;
       kp = { mulai, belajar: { 'gmv-max': 'gmv-max', otomatis: 'otomatis', live: 'live', lama: 'lama' }[t] || 'lama', jenis: t === 'otomatis' ? 'otomatis' : 'gmv-max',
         target_roas: ada(a.roas) ? des(a.lama) : null, modal_harian: ada(a.modal) ? rpNum(a.lama) : null, item_id: a['per-produk'] ? 'produk' : null };
     }
     resmi = !!(a.cps || kp.cps);
-    const o = ubah({ kampanye: kp, roas: des(a.roas), modal: rpNum(a.modal), terakhirUbah: terakhir, rekomendasi: rekom, resmi }, K);
-    cetak(o, x => [`Usulan ubah: ${x.keputusan} (umur ${x.umur_hari ?? '?'} hari, fase belajar ${x.fase_belajar_hari} hari)`, ...x.alasan.map(s => '- ' + s), `Aturan: ${x.aturan}. Perubahan dilakukan user di UI.`].join('\n'));
+    const o = ubah({ kampanye: kp, roas: des(a.roas), modal: rpNum(a.modal), terakhirUbah: terakhir, rekomendasi: rekom, resmi, bep: bepK, roasAktual: des(a['roas-aktual']) ?? null, roasUser: des(a['roas-user']) ?? null }, K, ada(a.sekarang) ? require('./operasional').parseSekarang(a.sekarang) : Date.now());
+    const rm = o.rencana_modal;
+    cetak(o, x => [`Usulan ubah: ${x.keputusan} (umur ${x.umur_hari ?? '?'} hari, fase belajar ${x.fase_belajar_hari} hari)`, ...x.alasan.map(s => '- ' + s),
+      ...(rm ? ['', `## Rencana modal ${rp(rm.dari)} → ${rp(rm.target)}/hari (${rm.hari} langkah ${rm.arah}, ≤${rm.pct_per_langkah}% per langkah, jarak ${rm.jarak_hari} hari antarlangkah)`, ...rm.tangga.map(t => `- langkah ${t.langkah}, hari ${t.hari_ke} (${t.tanggal}): ${rp(t.modal)}`),
+        `BEP efektif ${rm.bep_efektif ?? 'tidak diketahui'}${rm.bep_catatan ? ` (${rm.bep_catatan})` : ''}.`,
+        ...rm.skenario.map(z => `- ${z.nama} ${z.roas}${z.catatan ? ` ${z.catatan}` : ''}: untung/hari ${rp(z.untung_per_hari_target)} di modal target${z.label_target ? ` ${z.label_target}` : ''}${z.untung_per_hari_sekarang != null ? ` (sekarang ${rp(z.untung_per_hari_sekarang)})` : ''}`),
+        'Berhenti:', ...rm.berhenti.map(b => '- ' + b)] : []),
+      `Aturan: ${x.aturan}. Perubahan dilakukan user di UI.`].join('\n'));
     process.exitCode = o.boleh ? 0 : 2; return;
   }
   if (cmd === 'modal') {
@@ -523,7 +634,16 @@ c.main(async () => {
   }
   if (cmd === 'hemat-gox') {
     let o = { penjualan: rpNum(a.penjualan), biaya: rpNum(a.biaya) ?? 0, bonus: rpNum(a.bonus) ?? 0, proteksi: rpNum(a.proteksi) ?? 0 };
-    if (a.shop && o.penjualan == null) { const h = muat().R.hemat_gox; if (!h) throw new Error('Snapshot tanpa data program (fss_program).'); o = { penjualan: h.penjualan, biaya: h.biaya, bonus: 0, proteksi: 0, target: h.target }; }
+    if (a.shop && o.penjualan == null) {
+      const { R, shop } = muat(), h = R.hemat_gox;
+      if (!h) { // bukan error: toko bisa bukan peserta / fss_program tidak terbaca
+        const P = muatProfil(shop)?.program || {};
+        const x = { status: 'TANPA_DATA_PROGRAM', gox: P.gox ?? null, iklan_gox: P.iklan_gox ?? null,
+          pesan: `Snapshot iklan tidak memuat Program Hemat Biaya Layanan GOX (fss_program): toko mungkin bukan peserta atau data tidak terbaca.${P.gox === false ? ' Profil: toko tidak ikut Gratis Ongkir XTRA → program tidak berlaku.' : P.iklan_gox ? ' Profil: iklan_gox = true (tarif GOX pengguna iklan dipakai di hitungan harga) [cek di halaman Iklan].' : ''} Untuk simulasi isi --penjualan <Rp 30 hari> --biaya <Rp 30 hari> [--grup A..H].` };
+        return cetak(x, y => y.pesan);
+      }
+      o = { penjualan: h.penjualan, biaya: h.biaya, bonus: 0, proteksi: 0, target: h.target };
+    }
     const x = hematGox({ ...o, target: des(a.target) ?? o.target ?? 4, grup: ada(a.grup) ? a.grup : null, ukuran: a.ukuran === 'khusus' ? 'khusus' : 'biasa', roas: des(a.roas) ?? null, bepEfektif: des(a.bep) ?? null });
     cetak(x, y => [`Tarif iklan bersih ${y.tarif_iklan_pct}% dari penjualan 30 hari ${rp(y.penjualan)} (target ${y.target_pct}%).`,
       y.tercapai ? 'Target tercapai.' : `Kurang belanja iklan bersih ${rp(y.kurang_belanja)} (bayar +PPN ${rp(y.kurang_bayar_ppn)}).`,
