@@ -47,6 +47,8 @@ Focus: **increase sales by using Shopee's features, promotions, programs, and su
 | **Competitors** | Per-keyword scan: price per unit (bundles normalized), price percentiles, shop type, your listing's position |
 | **Strategy** | Lever order (free → subsidy → commission → paid), diagnosis tree, 72-hour / 7 / 30 / 90-day plans, campaign checklist from D-30 to D+7, per-category playbooks |
 | **Work rhythm** | Reminder and report schedule (daily, weekly, monthly, per campaign) with HIJAU/KUNING/MERAH (green/yellow/red) thresholds |
+| **Reports & next actions** | `laporan.js` runs the read-only collectors and writes daily/weekly/monthly reports; `next-actions.js` ranks actions (red first, then health > stock > margin > free > subsidy > commission > paid) |
+| **Operations & finance** | Ship-by / auto-cancel deadlines, returns, report exports; payout reconciliation against the fee formula, Edu Hub fee-article monitoring, program free trials |
 
 ## How it works & safety
 
@@ -88,7 +90,7 @@ shopee-data/
 Check the installation:
 
 ```bash
-node --test .claude/skills/shopee-seller/scripts/test.js
+node --test ".claude/skills/shopee-seller/scripts/tests/*.test.js" .claude/skills/shopee-seller/scripts/test.js
 ```
 
 ## Setting up the browser
@@ -145,7 +147,25 @@ Claude replies in the language you write in (for example English or Indonesian).
 
 ## Scripts
 
-Run from the project folder. `S=.claude/skills/shopee-seller`.
+Run from the project folder. `S=.claude/skills/shopee-seller`. Every script prints its full options with `--help`. All collectors are read-only, require `--port <p> --shop <shop_id>`, pause ≥ 3 s between requests, strip buyer data, and save to `shopee-data/<shop_id>/<area>/<date>.json`; most subcommands accept `--file <snapshot>` (re-evaluate without a browser) and `--json`.
+
+| Script | Purpose | Subcommands |
+|---|---|---|
+| `laporan.js` | Recurring reports: light collectors + prioritized actions + agenda | `harian` · `mingguan` · `bulanan` · `agenda` · `--offline` |
+| `next-actions.js` | Offline rule engine: latest snapshots → ranked actions | `--shop <id> [--maks 5]` |
+| `analisa-toko.js` | Shop analysis (first task, then weekly) | `--port <p> --shop <id>` · `--dari-snapshot <file>` |
+| `harga.js` | Price from net target, net from price, verdict, tiers, discount room, promo stacking, break-even ROAS, segment comparison | see below |
+| `promo-cek.js` | Check a promo tool before setting it up | `voucher` · `paket` · `ongkir` · `free-trial` · `chat-recovery` |
+| `price-ledger.js` | Daily price ledger per variation → lowest 7/14/30-day reference prices for campaigns | `bangun` · `lihat` · `dampak` |
+| `kampanye.js` | Campaigns & subsidies (nomination stays with you) | `kolektor` · `tenggat` · `guard` · `pola` · `ght` · `nominasi-pintar` · `fs-slots` |
+| `kesehatan.js` | Account health, Star/Star+, penalty points, chat, ratings | `snapshot` · `star` · `chat` · `rating` · `pulih` |
+| `operasional.js` | Orders: ship-by/auto-cancel deadlines, returns, export history | `tenggat-kirim` · `retur` · `ekspor` |
+| `insight.js` | KPIs, product diagnosis, keywords, promo-tool audit, broadcast, review prizes, daily alarm | `kpi` · `diagnosis` · `kata-kunci` · `promo-audit` · `broadcast` · `review-prize` · `alarm` |
+| `iklan.js` | Shopee Ads: snapshot, **top-up preflight**, break-even, change guard, budget, Hemat GOX, weekly | `snapshot` · `preflight` · `bep` · `ubah` · `modal` · `hemat-gox` · `mingguan` |
+| `affiliate.js` | Affiliate (AMS) commission math, status, conversions, Live/Video content | `komisi` · `status` · `konversi` · `konten` |
+| `keuangan.js` | Payout reconciliation, fee-article monitoring, programs & free trials | `rekon` · `tarif-sync` · `program` |
+| `pesaing.js` | Competitor scan per keyword | see below |
+| `cdp.js`, `lib-kolektor.js`, `lib-analisa.js`, `fees.js` | Libraries: connection + read-only guard, collector framework & API units, analysis scoring, fee engine | — |
 
 ### `analisa-toko.js` — shop analysis (first and routine task)
 
@@ -234,12 +254,14 @@ c.main(async () => {
 ### `test.js`
 
 ```bash
-node --test $S/scripts/test.js
+node --test "$S/scripts/tests/*.test.js" $S/scripts/test.js
 ```
+
+Offline tests with synthetic data only.
 
 ### Exit codes
 
-`0` OK · `1` error · `2` there are findings/verdicts that need attention · `3` browser/session/captcha · `4` shop_id mismatch · `6` write endpoint rejected.
+`0` OK · `1` error · `2` there are findings/verdicts that need attention · `3` browser/session/captcha · `4` shop_id mismatch / forbidden port · `5` rate limit (429) · `6` write endpoint rejected. On 3 or 5, stop and do not retry in a loop.
 
 ## Shop profile & price targets
 
@@ -287,10 +309,12 @@ The reference files are written in Indonesian.
 | [biaya.md](references/biaya.md) | All fee components, price formula, examples |
 | [alat-promo.md](references/alat-promo.md) | Self-serve promo tools, stacking rules, margin traps |
 | [kampanye-subsidi.md](references/kampanye-subsidi.md) | Big campaigns, VIP, Co-Fund, Serbu Rabu, Garansi Harga Terbaik, UMK, calendar |
+| [iklan.md](references/iklan.md) | Shopee Ads types, budgets, learning phase, top-up preflight, change guard |
 | [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md) | Ads, break-even ROAS, affiliate, live & video |
 | [kesehatan-akun.md](references/kesehatan-akun.md) | Star/Star+/Mall, penalties, metrics, appeals |
 | [seo-listing.md](references/seo-listing.md) | Search ranking, titles, photos, SSP, Optimasi AI |
 | [operasional.md](references/operasional.md) | Packing, cut-off, pickup, returns, stock |
+| [edit-produk-ui.md](references/edit-produk-ui.md) | Editing price/variations/photos via the UI form (with per-item approval) |
 | [strategi.md](references/strategi.md) | Consulting framework & 72-hour/7/30/90-day plans |
 | [kategori.md](references/kategori.md) | Per-category playbooks |
 | [analisa-pesaing.md](references/analisa-pesaing.md) | Competitor analysis method |
@@ -307,17 +331,24 @@ shopee-seller/
 ├─ SKILL.md            instruksi utama untuk Claude
 ├─ README.md
 ├─ data/tarif.json     tarif biaya yang dipakai skrip
-├─ references/         basis pengetahuan (15 file)
+├─ references/         basis pengetahuan (17 file)
 └─ scripts/
-   ├─ analisa-toko.js
-   ├─ harga.js
-   ├─ pesaing.js
-   ├─ fees.js          mesin biaya (fungsi murni)
-   ├─ cdp.js           akses browser baca-saja
-   └─ test.js
+   ├─ laporan.js        laporan harian/mingguan/bulanan + agenda
+   ├─ next-actions.js   mesin aturan aksi prioritas (offline)
+   ├─ analisa-toko.js   analisa toko (tugas pertama)
+   ├─ harga.js          kalkulator harga & verdict
+   ├─ promo-cek.js      cek alat promo
+   ├─ price-ledger.js   ledger harga (patokan kampanye)
+   ├─ kampanye.js  kesehatan.js  operasional.js  insight.js
+   ├─ iklan.js  affiliate.js  keuangan.js  pesaing.js
+   ├─ fees.js           mesin biaya (fungsi murni)
+   ├─ cdp.js            akses browser baca-saja
+   ├─ lib-kolektor.js   kerangka kolektor + satuan API
+   ├─ lib-analisa.js    penilaian analisa (fungsi murni)
+   └─ test.js + tests/  uji offline (data sintetis)
 ```
 
-(Annotations above: `SKILL.md` = main instructions for Claude; `data/tarif.json` = fee rates used by the scripts; `references/` = knowledge base (15 files); `fees.js` = fee engine (pure functions); `cdp.js` = read-only browser access. `README.id.md` is the Indonesian version of this README.)
+(Annotations above: `SKILL.md` = main instructions for Claude; `data/tarif.json` = fee rates used by the scripts; `references/` = knowledge base (17 files); `fees.js` = fee engine (pure functions); `cdp.js` = read-only browser access. `README.id.md` is the Indonesian version of this README.)
 
 Runtime data (outside the skill):
 
@@ -325,7 +356,9 @@ Runtime data (outside the skill):
 <project>/shopee-data/<shop_id>/
 ├─ profil.json
 ├─ snapshots/<tanggal>.json
-├─ laporan/analisa-<tanggal>.md
+├─ <area>/<tanggal>.json      kesehatan, chat, rating, kampanye, iklan, affiliate, insight, keuangan, operasional, ...
+├─ ledger/harga.json
+├─ laporan/                   analisa-<tanggal>.md, laporan harian/mingguan/bulanan
 └─ pesaing/<tanggal>.csv
 ```
 
@@ -337,9 +370,9 @@ When Shopee changes its fees:
 
 1. Open the articles in [references/sumber.md](references/sumber.md) (fee summary, admin fee per category, GOX, Promo XTRA).
 2. Update `data/tarif.json` (percentage, `cap`, `as_of`, `sumber`) and [references/biaya.md](references/biaya.md).
-3. Run `node --test scripts/test.js` and adjust the tests if their reference figures changed.
+3. Run the tests (see `test.js` above) and adjust them if their reference figures changed.
 
-Categories outside Makanan & Minuman (Food & Beverages) are not yet mapped in `tarif.json`. Fill in `admin`/`gox_grup` in the profile, or add an `admin_kategori` row (a regex pattern for the Shopee category name).
+`keuangan.js tarif-sync` watches the fee articles and proposes changes; `keuangan.js rekon` compares real payouts with the formula. `tarif.json` maps admin fees for all Shopee categories by full category path; for a new or unmapped category, fill in `admin`/`gox_grup` in the profile or pass `--admin`.
 
 ## Multiple shops
 
@@ -356,17 +389,17 @@ Categories outside Makanan & Minuman (Food & Beverages) are not yet mapped in `t
 | `Sesi habis` (session expired) / exit 3 | Log in again in that browser window |
 | `code 60001` / empty sales data | Business Insights is not ready yet; run after about 09:00 WIB |
 | `403 csrf` | The `SPC_CDS` cookie is missing (not logged in) |
-| `Persen admin tidak diketahui` (admin percentage unknown) | The category is not mapped; fill in `admin` and `gox_grup` in the profile |
+| `Persen admin tidak diketahui` (admin percentage unknown) | The category path is new or misspelled; use the full path from Seller Centre, or fill in `admin` and `gox_grup` in the profile |
 | Competitor scan returns 0 items | Captcha or login page on shopee.co.id; resolve it in the browser, then retry |
 
 ## Limitations
 
 - Seller Centre endpoints are internal and unofficial; they can change without notice.
 - Package contents in the competitor scan are guessed from the title (`isi N`, `xN`, `N pcs`), so check manually before deciding on a price.
-- Extra packaging costs, shipping paid by the seller, and ad costs are not yet included in the price verdict.
-- The per-category admin fee mapping currently covers only Makanan & Minuman.
+- Extra packaging costs and shipping paid by the seller are not included in the price verdict (put them in your net target); ad cost is handled separately (`harga.js --roas`, `iklan.js bep`).
+- Category fee data and program rules change often; dated facts older than 30 days or marked [cek] must be re-checked.
 - Shopee Indonesia only.
 
 ## Contributing
 
-Fee corrections, new category mappings, endpoints, and fact corrections are welcome. Include the source (Shopee edu article URL + date) and run `node --test scripts/test.js`. **Never** include shop data, cookies, shop_id values, or COGS in a commit.
+Fee corrections, new category mappings, endpoints, and fact corrections are welcome. Include the source (Shopee edu article URL + date) and run the tests. **Never** include shop data, cookies, shop_id values, or COGS in a commit.

@@ -149,6 +149,39 @@ as_of: 10-12-2026. "Tanggal" = tanggal update yang tertera di artikel saat dibac
 
 Kursus: `edu/courseDetail/38?lessonId=95` (poin penalti), `lessonId=2312` (banding).
 
+### 3.1 Pantauan otomatis: `scripts/keuangan.js tarif-sync` (eksplorasi 10-12-2026)
+`node scripts/keuangan.js tarif-sync --port <p> --shop <shop_id> [--artikel 18196,27684] [--kategori 271] [--maks 8]` membuka halaman Edu (baca-saja, jeda ≥3 detik, maks 8 halaman per run) dan menangkap respons `/help/api/v3/login/article/detail` dan `/help/api/v3/article/list`. API Help hanya menjawab dari halaman edu (dipanggil langsung → code 1008). Per artikel disimpan judul, `rtime`, hash teks (sha256 16 karakter), daftar persen dan rupiah; HTML disalin ke `shopee-data/<shop>/tarif-sync/edu/`.
+
+Hasil:
+- Angka dari `data/tarif.json` yang tidak ditemukan lagi di artikelnya → **USULAN** (exit 2). `data/tarif.json` dan `biaya.md` **tidak pernah diubah otomatis**: baca artikelnya, minta persetujuan user, baru perbarui keduanya + `as_of`.
+- Hash berubah → KUNING (teks), MERAH bila persennya berubah.
+- Artikel baru atau `rtime` lebih baru di kategori → KUNING (kategori harian) / INFO.
+- Urutan per run: kategori harian 271/395/1820 dulu, lalu artikel yang paling lama tidak diperiksa (`keadaan.diperiksa`). Dengan `--maks 8` ada 3 kategori + 5 artikel per run, jadi satu putaran penuh 18 artikel butuh 4 run (eksplorasi 10-12-2026).
+
+Artikel biaya yang dipantau dan kunci `tarif.json` yang dicocokkan:
+
+| Artikel | Isi | Dicocokkan dengan |
+|---|---|---|
+| 15965 | Biaya Administrasi per kategori | `admin_kategori[].admin` |
+| 27684 | Gratis Ongkir XTRA (tarif baru per grup A–H + batas) | `gox.biasa/khusus`, `gox.cap` |
+| 7216 | Gratis Ongkir XTRA (tabel) | `gox.biasa/khusus` |
+| 27370 | GOX untuk pengguna iklan | `gox.*_pengguna_iklan` |
+| 18196 | Promo XTRA | `program.promo_xtra` (pct, cap) |
+| 28568 | Free trial Promo XTRA / XTRA+ | `program.free_trial` |
+| 19969 / 26718 | Live XTRA / Video XTRA | `program.live_xtra`, `video_xtra` |
+| 25787 | Biaya proses pesanan | `biaya_proses_per_pesanan` |
+| 27810 | PPh 22 | `program.pph22` |
+| 6756 | Biaya transaksi Mall | `program.mall_pembayaran` [cek] |
+| 26517 | Pre-order | `program.preorder` |
+| 28672 | Insentif UMK | `program.umk` (50% admin) |
+| 3489, 7187, 16055, 26720, 19113 | Artikel biaya lain (lihat §2) | hash & rtime saja |
+
+Kategori yang dipindai (`sub_cat_id`, daftar artikel per `l2_cat_id`): 271 Biaya Penjual, 395 Program Shopee, 1820 Update Kebijakan (ketiganya harian), 2203 Update Logistik, 1881 FAQ Penjual, 275 Analisa Performa Toko, 330 Iklan Shopee, 2232 Penjual Star (`--kategori`).
+
+### 3.2 Program & potongan nyata
+- `node scripts/keuangan.js program --port <p> --shop <id>`: `sellergrowth/.../cpp_list/` (program diikuti) + `cpp_recommend_list/` (ditawarkan) + `program/detail/?program_id&category_type` (FSS 1, CCB 2, LXT 4, VXT 6; ID program bisa berganti, jangan di-hardcode). Persen/maks di S&K dibandingkan dengan `tarif.json` (ALERT TARIF), free trial / mulai ditagih ≤3 hari = MERAH, syarat program yang diikuti belum terpenuhi = KUNING, program baru ditawarkan = INFO.
+- `node scripts/keuangan.js rekon --port <p> --shop <id> --n 10`: rincian penghasilan per pesanan (`get_order_income_components`) vs `fees.js` per komponen; |selisih| ≤ Rp3 = OK. Ini sumber paling cepat untuk mendeteksi perubahan tarif yang belum diumumkan.
+
 ## 4. Help Centre & halaman resmi lain
 
 | URL | Isi |
@@ -174,6 +207,8 @@ Sumber di dalam Seller Centre (butuh login): Pengelolaan Program Saya `/portal/s
 Sumber sekunder (BigSeller, Katadata, Kontan, blog tarif) hanya pembanding; fakta dari sana selalu diberi [cek] sampai ada artikel edu.
 
 ## 5. Cara memperbarui (checklist)
+
+0. Jalankan `keuangan.js tarif-sync` (mingguan, atau harian sebelum kampanye besar) dan `keuangan.js rekon --n 10`. Ada USULAN/selisih → lanjut ke langkah di bawah untuk angka itu saja.
 
 **Bulanan** (dan setiap ada pengumuman [BIAYA-BERUBAH]):
 - [ ] Buka ulang artikel biaya: 3489, 15965, 27684, 7216, 27370, 18196, 28568, 25787, 27810, 28672, 28922, 6756. Catat tanggal update artikel.

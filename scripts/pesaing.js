@@ -29,6 +29,7 @@ const csv = v => { let x = String(v ?? ''); if (typeof v === 'string' && /^[=+\-
 const plain = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>`{}\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 c.main(async () => {
+  if (a.help) { const L = fs.readFileSync(__filename, "utf8").split("\n"); return console.log(L.slice(1, L.findIndex((l, i) => i && !l.startsWith("//"))).map(l => l.slice(3)).join("\n")); }
   if (!Number.isInteger(maks) || maks < 1) throw new Error('--maks harus bilangan bulat >= 1');
   if (!keywords.length) throw new Error('Isi --keyword "<kata kunci>"');
   if (keywords.length > maks) throw new Error(`${keywords.length} kata kunci melebihi batas ${maks} per run (anti-bot). Pecah jadi beberapa run atau naikkan --maks dengan sadar.`);

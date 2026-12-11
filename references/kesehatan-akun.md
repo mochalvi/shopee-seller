@@ -1,6 +1,6 @@
 # Kesehatan Akun: Star, Star+, Mall, Poin Penalti, Metrik
 
-Sumber utama: Pusat Edukasi Penjual (`https://seller.shopee.co.id/edu/article/<id>`) dan halaman Kesehatan Toko Seller Centre (SC). as_of **2026-12-10** kecuali disebut lain. `[cek]` = belum terverifikasi atau berubah cepat; verifikasi ulang sebelum dipakai untuk keputusan.
+Sumber utama: Pusat Edukasi Penjual (`https://seller.shopee.co.id/edu/article/<id>`), halaman Kesehatan Toko Seller Centre (SC), dan eksplorasi API baca-saja 10-12-2026 ("eksplorasi"). as_of **2026-12-11** kecuali disebut lain. Skrip: `scripts/kesehatan.js` (§8). `[cek]` = belum terverifikasi atau berubah cepat; verifikasi ulang sebelum dipakai untuk keputusan.
 
 Ambang kedaluwarsa: aturan Star/penalti dianggap basi setelah 90 hari. Jawab dengan label "perlu verifikasi" bila lewat.
 
@@ -31,10 +31,21 @@ Ambang kedaluwarsa: aturan Star/penalti dianggap basi setelah 90 hari. Jawab den
 
 - Pesanan batal/retur tidak dihitung sebagai "transaksi berhasil" atau "pembeli berbeda".
 - Kriteria halaman toko dihitung **harian**; kriteria Star dihitung **mingguan**.
-- Konflik 60 vs 70 dan 4,4 vs 4,5 belum diselesaikan resmi. Alarm selalu memakai angka yang lebih ketat. [cek]
+- Konflik 60 vs 70 dan 4,4 vs 4,5 **terjawab** (eksplorasi 10-12-2026): ada **tiga set ambang** yang semuanya dibaca dari API. Skill wajib membaca `target_value` dari API setiap kali (bisa beda per toko/berubah), angka di bawah hanya contoh.
+
+| Kriteria | A. Kesehatan Toko (tag `ps`, `shops/metric_list`) | B. **Pertahanan Star** mingguan (`v2/ps/landing_page`) | C. Star+ per minggu (`ps_plus/checking_page`) | D. Masuk Star (edu 7001) |
+|---|---|---|---|---|
+| Chat Dibalas | ≥70% | **≥55%** | ≥60% | ≥60% |
+| Penilaian Toko | ≥4,5 | **≥4,30** | ≥4,40 | ≥4,4 |
+| Poin Penalti | – | **≤2** | ≤2 | ≤1 |
+| Pembeli berbeda 30 hari | – | ≥9 | ≥9 | ≥10 |
+| Transaksi berhasil 30 hari | – | ≥10 **atau** pendapatan bersih ≥Rp19 jt (cukup salah satu) | sama | ≥20 atau Rp20 jt |
+
+- A = alarm dini "sehat"; **B = batas agar Star tidak dicabut** (status `1` Gagal, `2` Baik, `3` Hati-hati = tepat di batas); C = syarat naik Star+ (status `4` Terpenuhi, `5` Belum, `6` Perlu Ditingkatkan); D = syarat diundang. Nilai Star = `metric_numerical_value / metric_factor`; `metric_data_type` 3 = pecahan (×100 → %).
+- Versi mingguan Star ≠ versi harian Kesehatan Toko (angka chat bisa beda 1–2 poin): sumber berbeda, jangan dicampur.
 
 ### 1.2 Kriteria Star+ (edu 7008)
-Sama dengan Star, kecuali: **Poin Penalti < 2** dan **≥24 minggu** berturut-turut memenuhi semua kriteria.
+Sama dengan Star, kecuali: **Poin Penalti < 2** (edu; API checking_page menampilkan **≤2**, eksplorasi 10-12-2026 → ikuti API) dan **≥24 minggu** berturut-turut memenuhi semua kriteria (`ps_plus_duration` 24, progres `ps_plus_current_week_cnt`).
 - Notifikasi tiap **Senin**, status otomatis (tidak bisa ditolak, bisa keluar). Keluar Star+ = keluar Star juga.
 - Gagal satu kriteria → Star+ **dan** Star dicabut, hitungan 24 minggu kembali ke 0.
 
@@ -62,11 +73,11 @@ Sama dengan Star, kecuali: **Poin Penalti < 2** dan **≥24 minggu** berturut-tu
 
 | Hari | Peristiwa | Aksi skill |
 |---|---|---|
-| Senin | Evaluasi mingguan Kesehatan Toko diperbarui. Toko yang KTP-nya terverifikasi masuk Star. Status Star yang gagal dicabut (bila banding ditolak: **Senin 22.00**). Notifikasi Star+ | Ambil snapshot kesehatan setelah 09:00 |
+| Senin (±13.00, `last_update_time`) | Evaluasi mingguan Kesehatan Toko diperbarui. Toko yang KTP-nya terverifikasi masuk Star. Status Star yang gagal dicabut (bila banding ditolak: **Senin 22.00** [cek], edu 7001, belum terlihat di API). Notifikasi Star+ | Ambil snapshot kesehatan setelah 09:00 |
 | Selasa 00.00 | Biaya admin Star mulai berlaku untuk toko baru Star | – |
 | Selasa **12.00** | Batas daftar ulang Star agar ditinjau minggu itu | Ingatkan bila Star baru hilang |
 | Rabu | Notifikasi ringkasan 7 hari | – |
-| Jumat | **Undangan Star dikirim**. Batas banding status Star **sebelum 14.00** | Deadline ≤72 jam di brief |
+| Jumat | **Undangan Star dikirim**. Batas banding status Star **14.00** (`appeal/tip.appeal_cutoff_time`, eksplorasi 10-12-2026) | Deadline ≤72 jam di brief; `kesehatan.js star` |
 | Minggu **23.59** | Batas hapus produk terlarang supaya bisa diundang lagi Senin berikutnya | Cek produk terlarang Jumat–Minggu |
 
 - Keluar Star: biaya admin Star berhenti 00.00 keesokan harinya. Tidak diundang lagi **6 bulan** kecuali daftar ulang.
@@ -75,8 +86,9 @@ Sama dengan Star, kecuali: **Poin Penalti < 2** dan **≥24 minggu** berturut-tu
 
 ### 2.1 Banding status Star
 - Hanya untuk kriteria **Persentase Chat Dibalas**. Untuk poin penalti, banding dulu lewat Kesehatan Toko > Penalti Saya.
-- Batas **Jumat sebelum 14.00 WIB**. Shopee merespons ≤2×24 jam. Ajukan ulang sebelum 09.00 bila diminta.
-- Ditolak → status nonaktif Senin 22.00.
+- Batas **Jumat 14.00 WIB**. Shopee merespons ≤2×24 jam. Ajukan ulang **Senin 09.00**, keputusan **Senin 14.00** (`/api/sellergrowth/v1/ps/appeal/tip/` dalam milidetik, eksplorasi 10-12-2026; endpoint ini ditolak guard karena kata "appeal" → skrip menghitung dari aturan, tandai [cek] saat periode jeda).
+- Ditolak → status nonaktif Senin 22.00 (edu 7001; belum terlihat di API [cek]).
+- Skill **tidak pernah** mengajukan banding: `kesehatan.js star` hanya menyarankan user bila Chat Dibalas satu-satunya kriteria B yang gagal dan batas belum lewat.
 - Contoh alasan yang diterima di edu: kekurangan SDM chat saat peak day (mis. tanggal kembar). Lampirkan bukti (screenshot, jadwal).
 - Lokasi: `/portal/appeal-center` (tab Banding Penjual Star / Pelanggaran Produk / Pelanggaran Pesanan).
 
@@ -93,6 +105,7 @@ Sumber: edu 7070 (26-10-2026), 15722 (09-10-2026), 15676, 6868 (16-09-2026).
 | Tingkatan | 0 | I | II | III | IV | V |
 | Dilarang ikut promosi Shopee | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Posisi produk diturunkan (beranda, kategori, pencarian) | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Gratis Ongkir dinonaktifkan** (sanksi 108, eksplorasi 10-12-2026) | – | – | ✓ | ✓ | ✓ | ✓ |
 | Dilarang upload/ubah produk | – | – | – | – | ✓ | ✓ |
 | Akun dibatasi (tidak terima pesanan baru) | – | – | – | – | – | ✓ |
 
@@ -100,10 +113,21 @@ Sumber: edu 7070 (26-10-2026), 15722 (09-10-2026), 15676, 6868 (16-09-2026).
 - Banyak Promo Shopee hanya untuk toko ≤2 poin atau 0 poin (riset kalender/subsidi). Star butuh ≤1.
 - Setiap kelipatan **3 poin pelanggaran produk** → produk tampil dibatasi **100 produk selama 28 hari**.
 - PO >20% → produk tampil dibatasi **500 selama 7 hari**.
-- Halaman SC menampilkan tier per 3 poin dengan ID punishment (105–109). Arti ID belum terverifikasi. [cek]
+- Arti ID sanksi (`/api/accounthealth/v1/sc/penalty/punishments` → `punishment_config_list`, tier dari `penalty/tiers`, eksplorasi 10-12-2026; skrip membaca keduanya dari API):
+
+| punishment_id | name_key | Arti | Tier (poin) |
+|---|---|---|---|
+| 107 | punishment_disable_marketing | tidak boleh ikut promosi/kampanye Shopee | ≥3 |
+| 108 | punishment_disable_free_ship | **Gratis Ongkir dinonaktifkan** | ≥6 |
+| 105 / 106 | disable_create_listing / disable_edit_listing | tidak bisa upload / ubah produk | ≥12 |
+| 109 | punishment_freeze_shop | toko dibekukan | ≥15 |
+| 110–112 | freeze_account / ban_device | sanksi berat di luar tier | – |
+| 1109–1116 | metrics_listing_limit_point_3…15 | batas produk tampil per tier pelanggaran produk | – |
+| 2008 | punishment_order_limit | batas jumlah pesanan | – |
 
 ### 3.2 Musim dan reset
-- Poin direset ke 0 pada **Senin terakhir tiap kuartal** (Maret, Juni, September, Desember). Contoh hitung: Q4-2026 → Senin 28-12-2026. Musim tampil di SC (`/api/accounthealth/v1/sc/penalty/seasons`).
+- **Koreksi (eksplorasi 10-12-2026):** musim = Senin–**Minggu**, 13 minggu, dari `/api/accounthealth/v1/sc/penalty/seasons` (`start_dt`/`end_dt` YYYYMMDD). Q4-2026 = 28-09-2026 s.d. **27-12-2026 (Minggu)** → poin 0 mulai Senin 28-12-2026. Q1-2027 belum terbit per 11-12-2026: skrip memperkirakan 13 minggu dari akhir musim terakhir dan menandai [cek].
+- Riwayat poin per kasus: `shops/penalty/points?start_dt=<awal musim>&end_dt=<akhir musim>&page_num=1&page_size=50` (tanpa tanggal → status -1900000; uji live 11-12-2026). Poin LSR dicatat **Senin** setelah minggu buruk.
 - Penalti yang jatuh <4 minggu sebelum kuartal baru tetap berjalan 28 hari penuh (melewati reset).
 - Poin diperbarui tiap **Senin** (evaluasi mingguan).
 
@@ -156,13 +180,33 @@ Peringkat keseluruhan: **Sangat Baik / Baik / Perlu Ditingkatkan / Buruk**, dari
 | Tingkat Kepuasan Chat | 30 hari | ≥70% (SC) | |
 | Keseluruhan Penilaian | – | ≥4,5 (SC) / ≥4,4 (edu) | |
 
+Kamus `metric_id` (`/api/accounthealth/v1/sc/metric/configs` → `metric_config_list`, eksplorasi 10-12-2026). Skrip mengambil nama dari `name_key` API, bukan dari tabel ini:
+
+| id | name_key | Jendela | Update | Target (`metric_list`) | Tag |
+|---|---|---|---|---|---|
+| 1 | LATE_SHIPMENT_RATE | 7 hari | mingguan | <10% | point |
+| 3 | NON_FULFILLMENT_RATE | 7 hari | mingguan | <10% | point |
+| 42 / 43 | CANCELLATION_RATE / RETURN_REFUND_RATE (anak NFR) | 7 hari | mingguan | <5% | – |
+| 4 | PREPARATION_TIME | 30 hari | harian | <2 hari | – |
+| 11 | RESPONSE_RATE (Chat Dibalas) | 30 hari | harian | ≥70% | ps |
+| 95 | CSAT_RATE | 30 hari | harian | ≥70% | – |
+| 22 | SHOP_RATING | kumulatif | harian | ≥4,5 | ps |
+| 12 / 15 | PRE_ORDER_LISTING_RATE / lama PO | 1 / 30 hari | harian / mingguan | ≤20% / <6 [cek] | listing_limit |
+| 52 (54/55/56) / 53 | pelanggaran produk berat (terlarang/imitasi/spam) / ringan | 7 hari | mingguan | 0 | point |
+
+- `display_value: null` = tidak ada data (mis. 0 pesanan) → dianggap lolos. `metric_tag`: `point` memicu poin, `ps` kriteria Star, `listing_limit` pembatasan produk.
+- LSR/NFR mingguan: `shops/metric/available_time_range` (minggu final terakhir) → `shops/metric/overview?metric_id&dt` (`predicted_value` = perkiraan minggu depan) → `shops/metric/trends` (±12 minggu). `shops/metric/items` berisi nomor pesanan → jangan disimpan.
+- Peringkat `performance_rating`: `good` = Baik (teramati); `excellent`/`need_improvement`/`poor` [cek].
+
 ### 4.1 Chat Dibalas (edu 11741, 17-03-2026)
 - Dibalas **≤12 jam, termasuk akhir pekan dan libur**. Tips resmi: balas <1 jam.
 - <2 percakapan → "Data Tidak Mencukupi".
 - **Dihitung sebagai balasan**: Template Pesan di Asisten Chat, Asisten AI Chat. **Tidak dihitung**: Pesan Otomatis (auto-reply).
 - Wajib dibalas: chat manual (termasuk balasan pembeli atas Broadcast kita), stiker, "Chat dengan Penjual" dari FAQ, penawaran. Chat dari penjual lain juga dihitung.
 - Chat yang masuk saat Mode Libur aktif tidak dihitung; yang masuk sebelumnya tetap dihitung.
-- Rumus pemulihan: perlu `x` chat berturut dibalas agar `(dibalas + x)/(total + x) ≥ target` → `x ≥ (target·total − dibalas)/(1 − target)`.
+- Rumus pemulihan: perlu `x` chat berturut dibalas agar `(dibalas + x)/(total + x) ≥ target` → `x ≥ (target·total − dibalas)/(1 − target)`. `node kesehatan.js pulih --dibalas 7 --total 12` → 70%: 5 · 60%: 1 · 55%: 0.
+- Asisten AI menjawab ±100% dalam ±2 detik; rasio rendah hampir selalu dari chat yang dialihkan ke **agen** (`chat_performance_v2`: `chat_responded_rate` agen vs `chatbot_responded_rate`, eksplorasi 10-12-2026).
+- Kesehatan Toko memakai data **s.d. kemarin**; Manajemen Chat & Business Insights s.d. hari ini.
 
 ### 4.2 NFR dan LSR (edu 6868, 7094)
 - NFR **dihitung**: batal penjual (mis. stok habis), batal otomatis karena tidak diatur kirim, retur karena produk salah/kurang/kosong/tidak original/beda deskripsi/rusak/tidak sampai.
@@ -182,7 +226,7 @@ Prinsip: angka konflik → ambil yang lebih ketat. KUNING = waspada, beri tindak
 |---|---|---|---|
 | Chat Dibalas (30 hari) | ≥80% | 70–<80% | <70% |
 | Penilaian Toko | ≥4,6 | 4,5–<4,6 | <4,5 |
-| Poin penalti (musim berjalan), toko Star/Star+ | 0 | 1 | ≥2 (syarat Star ≤1 gagal) |
+| Poin penalti (musim berjalan), toko Star/Star+ | 0 | 1–2 (2 = batas B: satu poin lagi Star dicabut) | ≥3 (Star dicabut + promosi mati) |
 | Poin penalti (musim berjalan), toko non-Star | 0 | 1–2 | ≥3 |
 | Keterlambatan (LSR 7 hari) | <2% | 2–<10% | ≥10% |
 | Tidak Terselesaikan (NFR 7 hari) | <5% | 5–<10% | ≥10% |
@@ -194,7 +238,35 @@ Prinsip: angka konflik → ambil yang lebih ketat. KUNING = waspada, beri tindak
 
 Catatan: ambang HIJAU/KUNING di atas adalah ambang kerja skill (lebih ketat dari Shopee), bukan aturan resmi.
 
-### 5.1 Respons per level
+### 5.1 star-guard (`kesehatan.js star`, dari snapshot)
+Menilai kriteria **B** (pertahanan) dan **C** (Star+) dengan margin = jarak ke target (positif = aman):
+- **MERAH**: status API 1 (Gagal) atau margin < 0 di B. Pengecualian: transaksi ATAU pendapatan — bila salah satu lolos, pasangannya tidak MERAH.
+- **KUNING**: status 3 (Hati-hati), poin = batas (≤2 → 2), Chat Dibalas margin < 5 poin persen, atau kriteria C belum terpenuhi (C hanya progres Star+, bukan pencabutan Star; bila toko sudah Star+, gagal = Star+ dan Star dicabut, edu 7008 [cek kode ps_type Star+]).
+- Hanya Chat Dibalas yang gagal & sebelum Jumat 14.00 → sarankan **user** mengajukan banding. Antara Jumat 14.00 dan keputusan Senin 14.00 (`lewat_minggu_ini`) → MERAH "batas banding minggu ini sudah lewat", jangan sarankan banding (revisi 11-12-2026).
+- Poin ≥3 → bekukan saran kampanye · ≥6 → peringatan Gratis Ongkir mati (hitung ulang harga tanpa GOX) · ≥12 → larang rencana upload/edit.
+- Banner `is_pause` = periode jeda (tidak ada evaluasi); `listing_metrics_list[].to_do_cnt` > 0 = produk melanggar perlu dihapus (MERAH).
+
+### 5.2 Ringkasan snapshot (`kesehatan.js snapshot`)
+- Metrik `compare_result=false`: MERAH bila tag `point`; tag `ps`/lainnya KUNING, karena target `metric_list` = set A (alarm dini). Star baru terancam bila gagal target B, yang dinilai oleh `star` (revisi 11-12-2026).
+- LSR/NFR minggu final ≥ batas → MERAH (poin dicatat Senin); `predicted_value` ≥ batas → KUNING.
+- Sanksi aktif / poin baru minggu ini → MERAH; kasus penalti dengan `appeal_remaining_days` > 0 → KUNING (masih bisa dibanding di Penalti Saya).
+
+### 5.3 chat-watch & rating-watch
+| Alarm | Level | Sumber |
+|---|---|---|
+| `total_due_soon_conv_count` / `total_over_due_conv_count` > 0 (opsi `--antrean`) | MERAH | capture `webchat/.../mini/conversation/attr` |
+| Chat belum dibalas berumur 6–12 jam (dari `sent_timestamp` non-responded, tanpa isi) | MERAH; < 6 jam KUNING | `mydata/v1/chat/dashboard/details/non-responded` |
+| Chat Dibalas < 55% (B) MERAH · < 70% (A) KUNING + jumlah chat pemulihan | | `chat_performance_v2` |
+| Balasan agen < 70% → aktifkan Asisten AI + FAQ/Template (dihitung balasan) | KUNING | edu 11741 |
+| Waktu balas agen rata-rata > 12 jam | KUNING | |
+| AI nonaktif (`accounthealth/v1/sc/chatbot/get_status` ≠ 1 [cek]) / FAQ pending > 0 | KUNING | `chatbot/console/v1/kb/questions/overview` |
+| Penilaian < target B (4,30) MERAH · < B + 0,1 KUNING | | `get_shop_info.rating_star`, target dari snapshot Star |
+| Ulasan buruk (1–3★) belum dibalas → tugas balas hari ini, per product_id | KUNING | `get_rating_dashboard.unreplied_bad_ratings` + daftar 1–3★ |
+| Tingkat ulasan turun > 30% vs 30 hari lalu / ulasan baik < 90% | KUNING | `get_rating_dashboard.metric` |
+
+Privasi: chat hanya angka + waktu kirim (tanpa pengirim/isi); ulasan hanya `product_id`, bintang, tanggal, status balas.
+
+### 5.4 Respons per level
 - **Poin ≥2 / KUNING poin:** mode hati-hati. Jangan sarankan volume di atas kapasitas kirim harian. Setiap saran "ikut sesi kampanye" wajib disertai cek kapasitas dan stok. Tolak rencana yang berisiko pembatalan penjual.
 - **Poin ≥3:** bekukan semua saran kampanye Shopee (toko dilarang ikut promosi, produk diturunkan). Tampilkan sisa hari sanksi 28 hari dan tanggal reset kuartal.
 - **Poin ≥12:** larang rencana upload/edit produk.
@@ -204,14 +276,22 @@ Catatan: ambang HIJAU/KUNING di atas adalah ambang kerja skill (lebih ketat dari
 
 ---
 
-## 6. Endpoint baca (detail di `api-endpoints.md`)
+## 6. Endpoint baca (detail di `api-endpoints.md`; semua GET, eksplorasi 10-12-2026)
+- Kesehatan: `accounthealth/v1/sc/` `shops/overview`, `metric/configs`, `shops/metric_list`, `shops/metric/available_time_range|overview|trends`, `shops/penalty/point_overview|points|punishments`, `penalty/tiers|punishments|seasons`, `shops/violations`, `chatbot/get_status`.
+- Star: `/api/sellergrowth/v2/ps/landing_page/` (kriteria B, `last_update_time`, `next_suggest_time`, `is_pause`), `v1/ps/ps_plus/checking_page/time_list/` + `metric_list/?start_time=DD/MM/YYYY&end_time=DD/MM/YYYY` (C), `v1/ps/listing/metrics/list/`. Banding: `/api/appeal_center/v1/sc/appeal_ticket/list?appeal_module_id=101` (pengecualian sempit guard; 101 Star, 102 produk, 103 pesanan).
+- Chat: `/webchat/api/workbenchapi/v1.2/sc/chat_performance_v2?shop_id=`, `/api/mydata/v2/chat/dashboard/funnel|trends/?period=past30days&start_time=0&end_time=0`, `/api/chatbot/console/v1/chatbot_performance`, `kb/questions/overview`, `kb/enrich_tasks_overview`. `chatbot/console/v1/toggles` ditolak guard (kata "toggle") → tidak dibaca.
+- Penilaian: `/api/v3/settings/get_rating_dashboard/`, `search_shop_rating_comments_new/?rating_star=1,2,3&page_size=50…` (pakai `counts` + product_id/bintang/tanggal saja), `/api/v3/general/get_shop_info` (`rating_star`).
+- **Tulis, dilarang**: `ps/appeal/create`, `ps/landing_page/optin`, `ps/listing/delete`, berhenti Star, `appeal_ticket/action`, `chatbot/update_status`, ekspor (unduhan, perlu izin user).
+
+Catatan lama:
 - `GET /api/accounthealth/v1/sc/shops/overview` → `performance_rating`, `failed_metric_count`, `penalty_point`, `appeal_count`.
 - `GET /api/accounthealth/v1/sc/shops/metric_list` → metrik + target. `metric_id` teramati: 4 masa pengemasan, 11 chat dibalas, 12 pre-order, 22 penilaian. [cek per versi]
 - `GET /api/accounthealth/v1/sc/shops/penalty/point_overview`, `/sc/penalty/tiers`, `/sc/penalty/seasons`, `/sc/shops/violations` (daftar **jenis** pelanggaran, bukan riwayat per pesanan), `/sc/shops/penalty/punishments`.
 - `GET /api/sellergrowth/v1/shop_performance/index/` → status Star (`shop_performance_ps_status`, `not_meet_metric_count`, `is_blacklist`).
 - `GET /api/mydata/v2/chat/dashboard/trends/?period=past30days&start_time=0&end_time=0` → chat masuk/dibalas/tidak dibalas harian.
 
-## 7. Checklist kesehatan mingguan (Senin, setelah 09:00 WIB)
+## 7. Checklist kesehatan mingguan (Senin, setelah evaluasi ±13.00 WIB)
+- [ ] `kesehatan.js snapshot` lalu `kesehatan.js star`; harian: `kesehatan.js chat` + `rating`.
 - [ ] Identitas toko dicek (shop_id) sebelum membaca apa pun.
 - [ ] Poin penalti musim ini, tambahan minggu ini, tanggal reset kuartal.
 - [ ] Status Star/Star+ dan jumlah metrik gagal.
@@ -222,3 +302,17 @@ Catatan: ambang HIJAU/KUNING di atas adalah ambang kerja skill (lebih ketat dari
 - [ ] Proyeksi volume Star 30 hari (transaksi, pembeli berbeda).
 - [ ] Produk terlarang Star / klaim "ORI/100% asli" / barang bekas tanpa keterangan.
 - [ ] Apakah sedang periode jeda Star (banner kuning)?
+
+---
+
+## 8. Skrip `scripts/kesehatan.js` (baca-saja)
+
+| Perintah | Isi | Simpan |
+|---|---|---|
+| `snapshot --port <p> --shop <id>` | ±20 request: metrik bernama, LSR/NFR mingguan + prediksi, poin + kasus, tier & sanksi, musim, Star B & C, produk melanggar Star, tiket banding Star | `shopee-data/<id>/kesehatan/<tgl>.json` |
+| `star --shop <id>` | star-guard §5.1 dari snapshot terbaru (offline) | – |
+| `chat --port <p> --shop <id> [--antrean]` | §5.3, tanpa isi chat | `.../chat/<tgl>.json` |
+| `rating --port <p> --shop <id>` | §5.3 penilaian | `.../rating/<tgl>.json` |
+| `pulih --dibalas <n> --total <n>` | rumus §4.1 | – |
+
+Exit 2 = ada MERAH. Uji live 11-12-2026 (toko uji Star): snapshot 20 request tanpa error; `shops/penalty/points` butuh tanggal musim (diperbaiki). `chat_performance_v2` terbaca via `api()` tanpa konteks halaman dan tanpa wrapper `{code,data}`; `total_responded_rate` berupa pecahan 0–1 (uji live 11-12-2026). Subperintah `rating` belum diuji live [cek].

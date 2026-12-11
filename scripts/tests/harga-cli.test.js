@@ -79,3 +79,49 @@ test('--help', () => {
   const h = run('--help');
   assert.equal(h.code, 0); assert.match(h.out, /--grosir/); assert.match(h.out, /--ams-maks/);
 });
+
+test('--profil: persen admin produk tidak valid -> exit 1 (bukan ERROR per baris)', () => {
+  const fs = require('node:fs'), os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harga-'));
+  for (const admin of [150, 'abc', -1]) {
+    const p = path.join(dir, 'p.json');
+    fs.writeFileSync(p, JSON.stringify({ nama: 'Toko Contoh', shop_id: 1, program: {}, produk: [{ nama: 'Produk A', admin, target: 8000, harga: 12000 }] }));
+    const r = run('--profil', p);
+    assert.equal(r.code, 1, String(admin)); assert.match(r.err, /Produk A.*0\.\.100/);
+  }
+  const ok = path.join(dir, 'ok.json');
+  fs.writeFileSync(ok, JSON.stringify({ nama: 'Toko Contoh', shop_id: 1, program: {}, produk: [{ nama: 'Produk A', admin: '9,5', target: 8000, harga: 12000 }] }));
+  assert.equal(run('--profil', ok, '--json').json()[0].komp.startsWith('admin 9.5%'), true);
+});
+
+test('--mall --tanggal --kategori lengkap', () => {
+  const kaos = 'Pakaian Wanita > Atasan > Kaos';
+  const m = run('--kategori', kaos, '--mall', '--tanggal', '2026-12-20', '--gox', '--target', '50000').json();
+  assert.equal(m.segmen, 'Mall'); assert.equal(m.tanggal, '2026-12-20');
+  assert.match(m.komp, /admin 9\.95% \+ pembayaran mall 1\.8% \(maks Rp50\.000\) \+ GOX G biasa \(tarif lama\) 7\.5%/);
+  assert.match(m.tabel.gox, /pemetaan lama/);
+  const n = run('--kategori', kaos, '--tanggal', '01-12-2026', '--gox', '--target', '50000').json();
+  assert.equal(n.segmen, 'Non-Mall'); assert.match(n.komp, /admin 8\.25% \+ GOX E biasa 9%/);
+  assert.match(run('--kategori', 'Handphone & Aksesoris > Handphone', '--gox', '--target', '1000000').json().komp, /admin 5\.25% \+ GOX A biasa 1\.5%/);
+  assert.equal(run('--kategori', kaos, '--tanggal', '2026/12/01', '--target', '1').code, 1);
+  assert.equal(run('--kategori', kaos, '--tanggal', '31-02-2026', '--target', '1').code, 1); // tanggal tidak ada di kalender
+  const r = run('--kategori', 'Makanan & Minuman', '--target', '1000');
+  assert.equal(r.code, 1); assert.match(r.err, /jalur/);
+  assert.match(run('--kategori', kaos, '--po', '--target', '50000').json().komp, /Pre-Order 3%/);
+});
+
+test('--banding-segmen', () => {
+  const a = ['--kategori', 'Makanan & Minuman > Makanan Instan > Mie & Pasta Instan', '--qty', '5', '--harga', '5399', '--target', '4000', '--tanggal', '2026-12-10', '--banding-segmen'];
+  const rows = run(...a, '--json').json();
+  assert.equal(rows.length, 14);
+  assert.deepEqual([...new Set(rows.map(r => r.segmen))], ['Non-Mall', 'Mall']);
+  const t = run(...a);
+  assert.equal(t.code, 0); assert.match(t.out, /\| Segmen \| Kombinasi/); assert.match(t.out, /\| Mall \| GOX \| 15%/);
+  assert.equal(run('--admin', '9', '--banding-segmen').code, 1);
+  assert.match(run('--admin', '9', '--admin-mall', '7,2', '--gox-grup', 'F', '--harga', '10000', '--tanggal', '2026-12-10', '--banding-segmen').out, /\| Mall \| GOX \+ Promo XTRA \| 20%/);
+});
+
+test('--ruang dengan --min-belanja menampilkan segmen aman', () => {
+  const o = run('--admin', '10', '--harga', '10000', '--voucher', '500', '--min-belanja', '9.000', '--target', '6760', '--ruang').json();
+  assert.deepEqual(o.ruang_diskon.segmen, [[0, 600], [1001, 1100]]);
+});

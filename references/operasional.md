@@ -1,6 +1,6 @@
 # Operasional: Pengemasan, Pengiriman, Pickup, Retur, Stok
 
-Sumber: edu 7093 (Masa Pengemasan, 02-11-2026), 7094 (Keterlambatan & NFR, 14-10-2026), 26901 (Cari Kurir Otomatis, 12-10-2026), 6868 (16-09-2026), 27339 (Mall), 27684 (Ukuran Khusus), konfigurasi SC yang teramati. as_of **2026-12-10**. `[cek]` = belum terverifikasi. Semua jam = **WIB**.
+Sumber: edu 7093 (Masa Pengemasan, 02-11-2026), 7094 (Keterlambatan & NFR, 14-10-2026), 26901 (Cari Kurir Otomatis, 12-10-2026), 6868 (16-09-2026), 27339 (Mall), 27684 (Ukuran Khusus), konfigurasi SC yang teramati, eksplorasi API baca-saja 10-12-2026 ("eksplorasi"). as_of **2026-12-11**. Skrip: `scripts/operasional.js` (§10–12). `[cek]` = belum terverifikasi. Semua jam = **WIB**.
 
 ---
 
@@ -110,7 +110,8 @@ Lokasi: `/portal/sale/returnrefundcancel` (tab Pengembalian Barang/Dana, Pembata
 
 | Topik | Aturan/praktik |
 |---|---|
-| Prioritas | Kartu "Berakhir dalam 1 hari / 2 hari" → tanggapi sebelum habis; tidak menanggapi = biasanya diputus otomatis untuk pembeli [cek] |
+| Prioritas | Kartu "Berakhir dalam 1 hari / 2 hari" → tanggapi sebelum habis; tidak menanggapi = biasanya diputus otomatis untuk pembeli [cek]. Countdown tampil mulai **12 jam** sebelum batas (`get_return_page_setting.due_date_countdown` 43200 dtk, eksplorasi) |
+| Jenis kasus | `entity_type` **1 Pembatalan, 2 Pengembalian, 3 Pengiriman Gagal** (eksplorasi) |
 | Aksi | Perlu Diskusi, Kirim Bukti, Perlu Dicek Penjual, Tinjau Pengembalian Dana Disetujui Shopee |
 | Banding | Wajib alasan jelas & valid + bukti (edu 24725). Bukti pembeli yang lebih kuat menang |
 | Bukti | Rekam **video packing** (terutama barang rapuh/cair/bekas), foto berat paket, resi |
@@ -171,4 +172,50 @@ Kebijakan skill:
 | 20.00 | Chat (≤12 jam, termasuk akhir pekan); retur "berakhir dalam 1 hari" |
 | Jumat | Rencana Sabtu (Star: Sabtu = hari kerja); deadline banding Star 14.00 |
 
-Endpoint pendukung (GET): `get_instant_order_banner` (count, to_print_count), `holiday_mode/get_unprocessed_order_return_number`, `get_mass_shipment_config`, `get_shop_operating_hour_config`, `get_shop_instant_pickup_time`, `get_pause_status`. Daftar pesanan sendiri (`search_order_list_index`) adalah POST → baca dari UI atau export CSV. Lihat `api-endpoints.md`.
+Endpoint pendukung (GET): `get_instant_order_banner` (count, to_print_count), `holiday_mode/get_unprocessed_order_return_number`, `get_mass_shipment_config`, `get_shop_operating_hour_config`, `get_shop_instant_pickup_time`, `get_pause_status`. Daftar pesanan (`search_order_list_index`, `get_order_list_card_list`) adalah POST ber-nama baca → lolos guard `cdp.js`; dipakai `operasional.js tenggat-kirim`. Lihat `api-endpoints.md`.
+
+---
+
+## 10. Tenggat kirim (`node operasional.js tenggat-kirim --port <p> --shop <id> [--maks 40]`)
+
+Sumber data (eksplorasi 10-12-2026, uji live 11-12-2026):
+- `POST /api/v3/order/search_order_list_index` tab **300** (Perlu Dikirim), `filter.order_to_ship_status` **1 = perlu diproses**, **2 = telah diproses** (teramati 11-12-2026 mengembalikan pesanan yang sudah diatur kirim [cek definisi resmi]), urut `sort_type 1 ascending`. Kode tab lain: 400 Dikirim, 500 Selesai; Belum Bayar/Semua [cek 100/200].
+- `POST /api/v3/order/get_order_list_card_list` ±5 pesanan per panggilan → `ship_by_date` (batas kirim/LSR), `acl1_arrange_ship_date` = batas **batal otomatis** bila belum atur kirim, `acl2_3pl_ack_date` = batas batal bila kurir belum menerima paket, `masked_channel_id`. Kartu memuat nama/alamat/HP pembeli → skrip hanya menyimpan id + waktu + channel.
+- `GET get_instant_order_banner` (`count`, `to_print_count`), `GET holiday_mode/get_unprocessed_order_return_number/`.
+- Waktu epoch detik UTC (+7 = WIB). Rincian: `https://seller.shopee.co.id/portal/sale/order/<order_id>`.
+
+| Kondisi | Level | Aksi (dikerjakan user) |
+|---|---|---|
+| < 2 jam sebelum batal otomatis, atau sudah lewat | **MERAH** | kemas & atur kirim / pastikan pickup SEKARANG (batal = NFR) |
+| Instant/IP belum dicetak (`to_print_count` > 0) | **MERAH** | cetak & serahkan (batas ±1 jam / 45 menit) |
+| Lewat `ship_by_date` (TERLAMBAT, sudah dihitung LSR) atau < 6 jam | KUNING | kirim hari ini |
+| Sudah diatur kirim, batas kurir terima < 24 jam | KUNING | cek Serah Terima |
+| Selebihnya (< 24 jam / > 24 jam) | HIJAU | urut batas terdekat |
+
+Kategori pesanan belum diproses mengacu ke `ship_by_date`; yang sudah diproses mengacu ke batas kurir terima. Channel Instant dikenali dari id 8007/8008/80053… (`get_channel_display_name`) [cek daftar lengkap]. Exit 2 bila ada MERAH → cocok dijalankan tiap 1–2 jam pada jam kerja.
+
+## 11. Retur, pembatalan, gagal kirim (`node operasional.js retur --port <p> --shop <id> [--halaman 3]`)
+
+- `POST /api/v4/seller_center/return/return_list/get_exceptional_case_list` (page_size 40, `flow_tab 1`, `case_tab 0`, `sorting_field 1`) + `get_key_action_count`. Uang `display_*` = Rp string biasa.
+- Disimpan per kasus: `return_id`, jenis, status, **label** alasan (dipotong 60 karakter), solusi, kurir, refund, tenggat (`seller_due_date`, `seller_evidence_deadline`, `return_by_date`, `offer_due_date`, `seller_compensation_appeal_due_date`, `return_ship_due_date`). Objek `buyer` dan teks bebas tidak disimpan.
+- Pola umum (eksplorasi 10-12-2026): mayoritas kasus = Pembatalan sebelum kirim (bukan kerugian riil); alasan yang sering muncul: "Alasan Lainnya", "Ubah rincian & pesan ulang", "Tidak ada pembayaran", "Aktivitas tidak wajar".
+
+| Alasan (pola label) | Ambang | Level | Saran |
+|---|---|---|---|
+| Stok habis | ≥1 | **MERAH** | kesalahan penjual → NFR; sinkronkan stok, arsipkan SKU kosong (§7) |
+| Penjual tidak mengatur pengiriman tepat waktu | ≥1 | **MERAH** | batal otomatis → NFR; jalankan `tenggat-kirim` harian |
+| Salah/kurang/tidak sesuai/tidak original | ≥1 | KUNING | NFR; QC, foto & deskripsi |
+| Aktivitas tidak wajar | ≥2 | KUNING | batasi kuota voucher per pembeli di SKU promo |
+| Tidak ada pembayaran | ≥3 dan ≥10% kasus | KUNING | tinjau COD / jasa kirim dengan COD |
+| Pecah/rusak/bocor/hilang | ≥1 | KUNING | Asuransi Pengiriman, video packing, kemasan |
+| Ubah alamat/rincian, berubah pikiran | – | info | bukan NFR (edu 6868) |
+| Tenggat kasus < 24 jam | ≥1 | **MERAH** | tanggapi di `/portal/sale/returnrefundcancel` (bukti: video packing, foto berat, resi) |
+
+Semua aksi retur (terima, tolak, banding, kirim bukti) = MUTASI → dilakukan user.
+
+## 12. Riwayat ekspor laporan (`node operasional.js ekspor --port <p> --shop <id> [--jenis …]`)
+
+- `GET /api/v3/settings/get_report_list/?parent_type=<jenis>&page_number=1&page_size=10&status=1,2,3,4`. `parent_type` teramati: `ps_reports_order` (sub_type mis. `ps_reports_order_completed`), `ps_product_performance` (eksplorasi 10-12-2026). Jenis Laporan Penghasilan/Saldo/Promosi [cek] → tambah lewat `--jenis`.
+- Laporan Toko disimpan server **6 bulan**; skrip memberi KUNING bila ekspor terakhir > 150 hari (unduh/arsipkan).
+- **Penghasilan Saya, Saldo, Kalkulator Biaya terkunci verifikasi password** (`check_pass_and_cache`) → skill tidak membacanya dan tidak mengakali gerbang. Pengingat bulanan (hari 1–7: KUNING): minta user mengekspor Laporan Penghasilan & Saldo bulan lalu dan memberi file xlsx. Penghasilan per pesanan tetap bisa dibaca dari rincian pesanan (`get_order_income_components`, lihat `biaya.md`).
+- Membuat laporan baru = aksi tulis → user.

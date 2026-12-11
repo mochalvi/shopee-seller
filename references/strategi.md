@@ -58,14 +58,20 @@ Mulai dari gejala, periksa berurutan, berhenti di penyebab pertama yang terbukti
 | **Trafik ada, konversi (CR) rendah** | 1) harga per unit setelah voucher vs persentil pesaing 2) foto (≥6, latar terang), video 3) ulasan (jumlah, foto, rating) 4) estimasi tiba / jasa kirim / COD 5) voucher pesaing 6) deskripsi & atribut | Hadiah Penilaian, foto/video, Paket, voucher min. belanja, jasa kirim tambahan |
 | **AOV rendah** | Mix SKU, ada/tidaknya paket & kombo, min. belanja voucher vs AOV, listing karton | Paket bertingkat, Kombo/Hadiah Min. Belanja, voucher min. belanja ≥ AOV × 1,1–1,3 |
 | **Retensi rendah** (pembeli lama sedikit) | Jumlah pengikut, voucher ikuti/terpilih, broadcast terakhir & OR/CTR, kualitas kemasan & ulasan | Funnel retensi §5 |
-| **Margin riil < rumus** | Tarif program berubah, ukuran khusus GOX, voucher/promo bertumpuk, PPh 22, retur | Rekonsiliasi 10 pesanan dari laporan penghasilan; bekukan saran harga sampai selisih ≤1 poin |
+| **Margin riil < rumus** | Tarif program berubah, ukuran khusus GOX, voucher/promo bertumpuk, PPh 22, retur | `node scripts/keuangan.js rekon --port <p> --shop <id> --n 10` (rincian penghasilan per pesanan vs rumus; \|selisih\| ≤ Rp3 = OK); bekukan saran harga sampai semua OK, perbarui profil (pph22/program) dari usulan rekon |
 | **Iklan boros** | ROAS < BEP, target > 1,25× rekomendasi, fase belajar diubah, fitur penambah belanja aktif | Turunkan modal / naikkan target, matikan SKU margin tipis |
 
 Konversi rata-rata Shopee ±2%, toko top ≥10% (edu 17561/17716, 2023).
 
 ### 2.1 Pohon diagnosa "Penjualan / trafik turun" (lengkap, dengan sumber data)
 
-Semua langkah baca-saja (endpoint di `api-endpoints.md`). Data Business Insights siap ±09:00 WIB. Kerjakan urut; catat angka sebelum vs sesudah untuk tiap langkah.
+Semua langkah baca-saja (endpoint di `api-endpoints.md`). Data Business Insights siap ±10:00 WIB (sebagian halaman 11:00/13:00; config `data_ready_state`, eksplorasi 10-12-2026), jadi skrip mengecek `data-ready-state` dulu. Kerjakan urut; catat angka sebelum vs sesudah untuk tiap langkah.
+
+Pintasan skrip (eksplorasi 10-12-2026):
+- Langkah 1: `node scripts/insight.js kpi --port <p> --shop <id> --periode past7days|past30days`: pengunjung, penjualan (dengan/tanpa subsidi Shopee), AOV, konversi, CTR, bounce, porsi kanal. Alarm: pengunjung/penjualan turun ≥30% vs periode sebelumnya (penjualan = MERAH), konversi <1% (≥50 pengunjung), bounce >40%, >85% penjualan dari pencarian, 0 pengikut baru 7 hari. Ambang = heuristik [cek].
+- Langkah 2–3: `node scripts/insight.js diagnosis ...` (aturan CTR/konversi/keranjang/bounce per produk, `seo-listing.md` §8.1).
+- Langkah 5: `node scripts/insight.js promo-audit ...` (promo aktif/berakhir per jenis + quick win alat gratis).
+- Langkah 7: `node scripts/keuangan.js program ...` (tarif di S&K program vs `data/tarif.json`, free trial H-3, syarat program) dan `keuangan.js tarif-sync ...` (artikel biaya Edu berubah).
 
 | # | Pertanyaan | Sumber data | Tanda penyebab |
 |---|---|---|---|
@@ -128,6 +134,10 @@ Isi tiap baris: **Aksi · Label biaya (G0/G1/S/K/P) · Pemilik (User / Claude-ba
 - Program pemerintah/lokal (UMK 50% admin, voucher lokal) bila syarat terpenuhi.
 
 ### 3.5 KPI kerja (isi baseline dari data 30 hari)
+Baseline: `node scripts/insight.js kpi --port <p> --shop <id> --periode past30days` (simpan snapshot `shopee-data/<shop>/kpi/`); pantau harian dengan `--periode yesterday` setelah ±10:00 WIB. Ringkasan operasional pagi: `insight.js alarm` (perlu dikirim, Instant belum dicetak, retur, produk diblokir, GHT, pemberitahuan penting; maks 1× per 180 detik).
+
+Urutan quick win alat gratis dari `insight.js promo-audit` (eksplorasi 10-12-2026, alat-promo.md): Paket Diskon/Promo Toko → Voucher Ikuti Toko → Flash Sale Toko (bila toko lolos syarat) → Chat Broadcast (hanya bila ada promo aktif; `insight.js broadcast` memberi kuota, tier, jadwal 07:00–21:00 WIB) → Voucher Pembeli Terpilih. Hadiah Penilaian (`insight.js review-prize`) hanya bila ada saldo/anggaran koin.
+
 | KPI | Arah target |
 |---|---|
 | GMV, pesanan, pengunjung/minggu | Naik bertahap; target realistis 1,5–2× dalam 90 hari, dikalibrasi setelah HPP diketahui |

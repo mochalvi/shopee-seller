@@ -12,6 +12,8 @@ const PENGUNJUNG_TINGGI = 100; // pengunjung 30 hari per produk
 const pct = x => (x * 100).toFixed(2).replace('.', ',') + '%';
 const rp = v => (v == null ? '–' : f.rp(v));
 const ok = x => x && !x._error;
+// Angka metrik yang sah: null/undefined, sentinel mydata -1000000 ("tidak ada data") dan negatif = tidak diketahui (bukan 0).
+const nilaiAda = x => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null);
 
 // Snapshot tanpa schema_version = versi 1 (sebelum 2026-12). v2 menambah `diambil` (ISO) dan `promo.berakhir`.
 function migrasi(S) {
@@ -19,6 +21,9 @@ function migrasi(S) {
   if (v > SCHEMA_VERSION) throw new Error(`Snapshot schema_version ${v} lebih baru dari skrip (${SCHEMA_VERSION}). Perbarui skill.`);
   // shortcut: v1 hanya punya tanggal, jam diambil dianggap 00:00 WIB; label basi bisa telat <24 jam.
   if (v < 2) S = { ...S, diambil: S.diambil || (S.tanggal ? `${S.tanggal}T00:00:00+07:00` : null) };
+  // Snapshot tanpa `tanggal` (hasil salin/ubah manual): turunkan dari `diambil` (WIB); bila keduanya tidak ada, null = umur tidak diketahui.
+  const d = Date.parse(S.diambil);
+  if (!S.tanggal) S = { ...S, tanggal: Number.isFinite(d) ? new Date(d + 7 * 36e5).toISOString().slice(0, 10) : null };
   return { ...S, schema_version: SCHEMA_VERSION };
 }
 
@@ -145,9 +150,9 @@ function nilai(S0, profil, opsi = {}) {
     // shortcut: unit terjual 30 hari hanya ada per produk, jadi hari jual dihitung per produk (bukan per variasi).
     const hj = hariJual(p);
     if (p.stok > 0 && hj != null && hj < 14) add(hj < 7 ? 'MERAH' : 'KUNING', `Stok "${p.nama}" habis ±${Math.floor(hj)} hari lagi (stok ${p.stok}, terjual ${p.p30.unit}/30 hari). Restok.`);
-    const uv = p.p30?.pengunjung || 0;
-    if (uv >= PENGUNJUNG_TINGGI && (!p.p30.pesanan || (p.p30.konversi != null && p.p30.konversi < 0.005)))
-      add('KUNING', `Pengunjung tinggi tapi tidak membeli: "${p.nama}" (${uv} pengunjung, ${p.p30.pesanan || 0} pesanan, konversi ${p.p30.konversi != null ? pct(p.p30.konversi) : '–'}). Cek harga per unit vs pesaing, foto pertama, ulasan, isi paket di judul.`);
+    const uv = nilaiAda(p.p30?.pengunjung) || 0, pes = nilaiAda(p.p30?.pesanan), konv = nilaiAda(p.p30?.konversi);
+    if (uv >= PENGUNJUNG_TINGGI && (pes === 0 || (konv != null && konv < 0.005)))
+      add('KUNING', `Pengunjung tinggi tapi tidak membeli: "${p.nama}" (${uv} pengunjung, ${pes ?? '–'} pesanan, konversi ${konv != null ? pct(konv) : '–'}). Cek harga per unit vs pesaing, foto pertama, ulasan, isi paket di judul.`);
     const q = kualitasListing(p);
     listing.set(p.id, q);
     if (p.foto != null && p.foto < 3) add('KUNING', `Foto "${p.nama}" hanya ${p.foto} (<3): tambah foto, target 9.`);
@@ -186,7 +191,7 @@ function nilai(S0, profil, opsi = {}) {
   // ---------- Laporan ----------
   const L = [];
   const umurJam = (sekarang - Date.parse(S.diambil)) / 36e5;
-  L.push(`# Analisa toko: ${S.toko.nama} (#${S.toko.shop_id})`, '', `Data per ${S.tanggal} (port ${S.port}). Dibuat oleh scripts/analisa-toko.js — read-only.`, '');
+  L.push(`# Analisa toko: ${S.toko.nama} (#${S.toko.shop_id})`, '', `Data per ${S.tanggal || 'tanggal tidak diketahui'} (port ${S.port}). Dibuat oleh scripts/analisa-toko.js — read-only.`, '');
   if (!(umurJam >= 0)) L.push('> **BASI?**: umur data tidak diketahui (snapshot tanpa tanggal). Ambil ulang sebelum mengambil keputusan.', '');
   else if (umurJam > 24) L.push(`> **BASI**: data diambil ${Math.floor(umurJam)} jam lalu. Ambil ulang sebelum mengambil keputusan.`, '');
   L.push('## Temuan (urut prioritas)', '');
@@ -194,7 +199,7 @@ function nilai(S0, profil, opsi = {}) {
   if (!T.length) L.push('- Tidak ada temuan otomatis.');
   if (opsi.sebelumnya) {
     const d = beda(migrasi(opsi.sebelumnya), S);
-    L.push('', `## Perubahan sejak snapshot sebelumnya (${opsi.sebelumnya.tanggal})`, '', ...(d.length ? d.map(x => '- ' + x) : ['- Tidak ada perubahan.']));
+    L.push('', `## Perubahan sejak snapshot sebelumnya (${opsi.sebelumnya.tanggal || 'tanpa tanggal'})`, '', ...(d.length ? d.map(x => '- ' + x) : ['- Tidak ada perubahan.']));
   }
   L.push('', '## Ringkasan', '');
   if (ok(tr)) {
@@ -226,7 +231,7 @@ function nilai(S0, profil, opsi = {}) {
   for (const p of [...(S.produk || [])].sort((x, y) => (y.p30?.penjualan || 0) - (x.p30?.penjualan || 0))) {
     const cat = [p.bulky && 'ukuran khusus', p.paket && 'paket', p.grosir && 'grosir', p.ada_diskon && 'diskon', p.ssp && 'SSP', p.kondisi === 2 && 'bekas', p.min_beli > 1 && `min beli ${p.min_beli}`].filter(Boolean).join(', ');
     const hj = hariJual(p);
-    L.push(`| ${p.nama} | ${(p.kategori || '').split(' > ').pop() || '–'} | ${p.harga_min === p.harga_max ? rp(p.harga_min) : rp(p.harga_min) + '–' + rp(p.harga_max)} | ${p.stok} | ${p.p30?.unit ?? '–'} | ${hj == null ? '–' : Math.floor(hj)} | ${p.p30?.pengunjung ?? '–'} | ${p.p30?.konversi != null ? pct(p.p30.konversi) : '–'} | ${p.foto ?? '–'}/${p.video} | ${listing.get(p.id).skor} | ${cat} |`);
+    L.push(`| ${p.nama} | ${(p.kategori || '').split(' > ').pop() || '–'} | ${p.harga_min === p.harga_max ? rp(p.harga_min) : rp(p.harga_min) + '–' + rp(p.harga_max)} | ${p.stok} | ${p.p30?.unit ?? '–'} | ${hj == null ? '–' : Math.floor(hj)} | ${p.p30?.pengunjung ?? '–'} | ${nilaiAda(p.p30?.konversi) != null ? pct(p.p30.konversi) : '–'} | ${p.foto ?? '–'}/${p.video} | ${listing.get(p.id).skor} | ${cat} |`);
   }
   L.push('', '## Harga vs target bersih', '', `Program dipakai hitung: ${Object.entries(prof.program).filter(([k, v]) => v && !/live|video/.test(k)).map(([k]) => k).join(', ') || 'tidak ada'}. Isi \`target\` di ${opsi.profPath || 'profil.json'} untuk verdict.`, '', '| Produk | Qty | Harga | Potongan % | Bersih/pcs | Target | Harga rekomendasi | Verdict |', '|---|---|---|---|---|---|---|---|');
   for (const r of cekHarga) L.push(r.error ? `| ${r.nama} | – | – | – | – | – | – | ${r.error} |` : `| ${r.nama} | ${r.qty} | ${rp(r.harga)} | ${r.pct.toFixed(2)}% | ${rp(r.bersih)} | ${rp(r.target)} | ${rp(r.rek)} | ${r.verdict || 'isi target'} |`);
@@ -241,4 +246,12 @@ function nilai(S0, profil, opsi = {}) {
   return { temuan: T, laporan_md: L.join('\n') + '\n', cekHarga, listing: Object.fromEntries(listing) };
 }
 
-module.exports = { SCHEMA_VERSION, STAR, migrasi, redaksi, buatProfil, kualitasListing, beda, nilai };
+// Snapshot pembanding: hanya nama file YYYY-MM-DD.json yang lebih awal dari `sebelum` (juga YYYY-MM-DD[.json]).
+// `sebelum` tanpa tanggal (mis. fixture/salinan manual) -> null: urutan waktunya tidak bisa diketahui.
+function pilihSnapshotSebelumnya(namaFile, sebelum) {
+  const tgl = String(sebelum || '').match(/^(\d{4}-\d{2}-\d{2})(\.json)?$/)?.[1];
+  if (!tgl) return null;
+  return (namaFile || []).filter(x => /^\d{4}-\d{2}-\d{2}\.json$/.test(x) && x.slice(0, 10) < tgl).sort().pop() || null;
+}
+
+module.exports = { SCHEMA_VERSION, STAR, nilaiAda, pilihSnapshotSebelumnya, migrasi, redaksi, buatProfil, kualitasListing, beda, nilai };

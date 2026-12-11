@@ -1,6 +1,6 @@
 # Klasifikasi fitur Seller Centre Shopee Indonesia
 
-as_of: 10-12-2026 · sumber: eksplorasi Seller Centre read-only + artikel Edu Penjual (`seller.shopee.co.id/edu/article/<id>`, ID ditulis per baris). Path relatif ke `https://seller.shopee.co.id`. Tanda **[cek]** = sumber sekunder, data bertentangan, atau belum terverifikasi di artikel resmi.
+as_of: 10-12-2026 (§0 & §12: 11-12-2026) · sumber: eksplorasi Seller Centre read-only + artikel Edu Penjual (`seller.shopee.co.id/edu/article/<id>`, ID ditulis per baris). Path relatif ke `https://seller.shopee.co.id`. Tanda **[cek]** = sumber sekunder, data bertentangan, atau belum terverifikasi di artikel resmi.
 
 Biaya wajib (Biaya Administrasi, Biaya Proses Pesanan Rp1.250, Biaya Pembayaran Mall, PPh 22) bukan fitur, lihat `biaya.md`.
 
@@ -17,6 +17,20 @@ Biaya wajib (Biaya Administrasi, Biaya Proses Pesanan Rp1.250, Biaya Pembayaran 
 | INFO | Berita, edukasi, sumber data | Nol |
 
 Gabungan ditulis dengan `+` (mis. DISKON-PENJUAL+SUBSIDI-SHOPEE).
+
+## 0. Label aksi (laporan & `next-actions.js`)
+as_of 11-12-2026 · sumber: §6/§7 tiap catatan eksplorasi 10-12-2026 (`research/eksplorasi/*.md` di repo pengembang)
+
+Setiap aksi yang disarankan memakai satu dari empat label ringkas. Pemetaan dari label rinci di atas:
+
+| Label aksi | Label rinci yang masuk | Arti untuk keputusan |
+|---|---|---|
+| **GRATIS** | GRATIS, DISKON-PENJUAL, INFO | Tanpa biaya ke Shopee. DISKON-PENJUAL tetap menggerus margin → hitung dulu (`promo-cek.js`, `harga.js --ruang`) |
+| **SUBSIDI** | SUBSIDI-SHOPEE (+ insentif pemerintah) | Shopee/pemerintah ikut menanggung; sering bersyarat (Promo XTRA, saldo iklan, batas H-1) |
+| **KOMISI** | KOMISI, POTONGAN-BIAYA-LAYANAN | % per pesanan selesai saja (AMS, GOX, Promo XTRA, Live/Video XTRA); turunkan pembagi harga |
+| **BERBAYAR** | BERBAYAR | Kas keluar di muka (saldo iklan + PPN 11%, koin, sampel, slot/paket berbayar) → wajib ROI/preflight |
+
+Gabungan (mis. DISKON-PENJUAL+SUBSIDI-SHOPEE) diberi label sesuai tingkat tertinggi yang membebani penjual: BERBAYAR > KOMISI > GRATIS, kecuali bagian Shopee jelas (Co-Fund `absorbed_by 2`) → SUBSIDI.
 
 ## 1. Operasional (pesanan & pengiriman)
 as_of 10-12-2026 · edu 7093 (02-11-2026), 7094 (14-10-2026), 26901 (12-10-2026), 28875
@@ -40,7 +54,7 @@ as_of 10-12-2026 · edu 7093 (02-11-2026), 7094 (14-10-2026), 26901 (12-10-2026)
 | Banding Keterlambatan | `/portal/accounthealth/lsr` | GRATIS | – | Hapus keterlambatan akibat kurir | ≤14 hari kalender (7093) |
 | Dikelola Shopee | – [cek] | POTONGAN-BIAYA-LAYANAN+SUBSIDI-SHOPEE | Biaya layanan program [cek]; gratis 3 bulan untuk penjual produk lokal (edu 28100) | Label Ngebut, stok di gudang Shopee | Syarat [cek] |
 | Program Ngebut | otomatis | GRATIS | Tanpa biaya tambahan | Label garansi tiba 1–2 hari | Hanya Dikelola Shopee / Pengiriman Kilat; tidak berlaku saat promo puncak & Gajian (28875) |
-| Hemat Biaya Kirim | Kalkulator Biaya > Biaya Lainnya | POTONGAN-BIAYA-LAYANAN | Rp170/pesanan [cek, sekunder] | – | Disebut di edu 16055 tanpa angka |
+| Hemat Biaya Kirim | Kalkulator Biaya > Biaya Lainnya | BERBAYAR (opsional, per pesanan; eksplorasi 10-12-2026) | Rp170/pesanan [cek, sekunder]; 0 pada 7 sampel rincian penghasilan | – | Disebut di edu 16055 tanpa angka |
 | Logistics+ / Fulfillment (SFI, ORS) | `/portal/all-settings/shipping/sfi/detail` | BERBAYAR [cek] | – | – | Tidak tersedia untuk semua toko |
 
 ## 2. Produk
@@ -117,7 +131,7 @@ as_of 10-12-2026 · edu 17516 (11-11-2026), 7438 (15-07-2026), 27436, 20110 (27-
 | Voucher Akselerasi Usaha Lokal | otomatis | SUBSIDI-SHOPEE | Shopee 100%, Rp500rb/bulan, tiap tgl 17 | Voucher gratis untuk pembeli | 100% produk lokal terverifikasi, ≥5 produk aktif, rekening terverifikasi (27527) |
 | Voucher Reward Koin Shopee | undangan | DISKON-PENJUAL | Penjual (voucher); Shopee beri exposure | Exposure | Min Rp10rb, ≥5% min. belanja, kuota ≥150 (15244) |
 | Shopee Games Voucher | undangan | BERBAYAR | Penjual, paket Rp500rb / Rp1 jt / Rp5 jt | Exposure game | Tidak bisa dibatalkan setelah isi formulir (22149) |
-| Paket Kampanye | undangan | KOMISI | % komisi × penjualan bersih atau harga tetap | Exposure kampanye | Belum termasuk admin/GOX/XTRA (17516) |
+| Paket Kampanye | undangan; rute `campaign-package` | KOMISI atau BERBAYAR [cek] | % komisi × penjualan bersih (KOMISI) atau harga tetap (BERBAYAR); field `paid_slot_setting`/`charge_type` (eksplorasi 10-12-2026) | Exposure kampanye | Belum termasuk admin/GOX/XTRA (17516) |
 | Paket Promosi (Iklan Banner Max) | Promosi > Paket Promosi | BERBAYAR | Per tayangan, bayar di akhir | Banner premium | Bertahap (27609) |
 | Pengelolaan Program Saya | `/portal/seller-programmes/program-management` | INFO | – | Lihat tarif & status program aktif | Sumber tarif aktual toko |
 | Gratis Ongkir XTRA (GOX) | idem | POTONGAN-BIAYA-LAYANAN | 1,5–11% biasa / 3,5–13% khusus per grup (lihat `biaya.md`) | Voucher gratis ongkir semua produk; syarat GHT & banyak sesi | Gabung/berhenti kapan saja (27684) |
@@ -148,7 +162,7 @@ as_of 10-12-2026 · edu 17268 (21-08-2026), 16276, 17525 (14-07-2026), 12270 (28
 | Iklan Live | idem | BERBAYAR | CPM, modal harian min Rp25–60rb | Penonton live | Hanya tayang saat live |
 | Iklan Banner / Brand Max | idem | BERBAYAR | CPM, min Rp195rb/hari | Banner | Hanya Mall terpilih |
 | Saldo iklan & top up | `/portal/marketing/pas/wallet` | BERBAYAR | Min Rp25rb, PPN 11%, tidak bisa refund | – | Bonus Saldo 1:1 hanya terpakai bila saldo berbayar cukup |
-| Isi Saldo Otomatis (threshold / dari Penghasilan) | idem | BERBAYAR | ≥1% penghasilan per pesanan | Iklan tidak putus | Tidak kembali walau retur; bisa dimatikan kapan saja |
+| Isi Saldo Otomatis (threshold / dari Penghasilan) | idem | BERBAYAR (threshold) · KOMISI-seperti (dari Penghasilan: % per pesanan selesai, masuk Biaya Promosi 4103) | ≥1% penghasilan per pesanan | Iklan tidak putus | Tidak kembali walau retur; bisa dimatikan kapan saja |
 | Mode Modal Dinamis · Akselerasi Performa · Optimasi Periode Promo | pengaturan iklan | BERBAYAR | Menambah belanja otomatis | Lebih banyak tayangan saat ramai | Pasang batas atas; Proteksi ROAS turun ke ×0,7 saat Akselerasi/Optimasi aktif |
 | Proteksi ROAS | idem | SUBSIDI-SHOPEE | Kompensasi Saldo 1:1 = biaya − penjualan/(target × 0,8) | ROAS efektif "dijaga" ±80% target | Mingguan; kedaluwarsa 180 hari; ambang konversi [cek] |
 | Bonus Saldo / Program Iklan (misi) | `/portal/marketing/pas/rewards` | SUBSIDI-SHOPEE | Shopee | Saldo gratis | Berkedaluwarsa |
@@ -184,7 +198,7 @@ as_of 10-12-2026 · edu 11741 (17-03-2026), 7001
 | Fitur | Menu/path SC | Label | Siapa bayar & berapa | Guna untuk pertumbuhan | Syarat/batas penting |
 |---|---|---|---|---|---|
 | Manajemen Chat | `/portal/chat-management` | GRATIS | – | Chat dibalas = syarat Star (≥60%) & Kesehatan Toko (≥70%) | – |
-| Asisten AI Chat (FAQ, jam kerja, smart reply) | `/shop-ai-assistant/home-page` | GRATIS | – | Dihitung sebagai chat dibalas | Pesan Otomatis biasa tidak dihitung |
+| Asisten AI Chat (FAQ, jam kerja, smart reply) | `/shop-ai-assistant/home-page` | GRATIS (`is_premium: false`, eksplorasi 10-12-2026) | – | Dihitung sebagai chat dibalas | Pesan Otomatis biasa tidak dihitung |
 | Balasan Otomatis · Template Pesan · Pesan Cepat | Pengaturan > Chat | GRATIS | – | Balas lebih cepat | – |
 | Penilaian Toko (balas ulasan) | `/portal/settings/shop/rating` | GRATIS | – | Jaga rating & konversi | – |
 | Sub-Akun | Pengaturan Akun | GRATIS | – | Admin tambahan membalas chat tanpa akses keuangan | Benefit Star / toko ≥50 pesanan (edu 7187) |
@@ -239,3 +253,44 @@ as_of 10-12-2026
 | Daftar Promosi & banner Co-Fund/VIP | Sesi & batas nominasi | [KAMPANYE] |
 | Notifikasi Kesehatan Toko & Star (evaluasi Senin, undangan Jumat) | Status Star, poin penalti | [ATURAN/PENALTI] |
 | Berita nasional & siaran pers DJP/Kementerian UMKM | Pajak, insentif pemerintah | [ATURAN/PENALTI], [PROGRAM-BARU] — verifikasi ke edu sebelum dipakai |
+
+## 12. Pembaruan label dari eksplorasi Seller Centre
+as_of 11-12-2026 · sumber: catatan eksplorasi baca-saja 10-12-2026 per area (§6/§7: alat promo, kampanye, iklan, affiliate & konten, kesehatan & chat, data & program, pesanan & keuangan, tarif publik). Kolom "Label aksi" = §0.
+
+| Fitur | Label rinci | Label aksi | Bukti / catatan |
+|---|---|---|---|
+| Voucher toko/produk/terbatas/pembeli baru/terpilih/ikuti toko, Voucher Diskon Dinamis | DISKON-PENJUAL | GRATIS | `is_seller_absorbed=true`, `fund_type 2`; Diskon Dinamis dibatasi Modal Harian |
+| Promo Ongkir Toko | DISKON-PENJUAL | GRATIS | ongkir 100% penjual, bisa dibatasi modal |
+| Game Toko (Lucky Prize) | DISKON-PENJUAL+BERBAYAR | BERBAYAR bila hadiah koin, GRATIS bila voucher | hadiah ditanggung penjual; satuan `lowest_budget` [cek] |
+| Hadiah Penilaian, Koin Penjual, Bonus Koin Live | BERBAYAR | BERBAYAR | 1 koin = Rp1; koin gratis hanya dari Misi Penjual |
+| Chat Broadcast | GRATIS (berkuota) | GRATIS | tier 1/2/3 = 1×/2 minggu, 1×/minggu, 2×/minggu; penalti bila block rate tinggi |
+| Promo Produk Big Campaign (Produk Nominasi, Koleksi, Bundle, Brand Diskon, Cuci Gudang, Pasti Diskon, Ingatkan Diskon) | DISKON-PENJUAL | GRATIS | `project_code BMCWSELLERPAIDREBATE`; Pasti Diskon & voucher puncak = default TOLAK sampai dihitung |
+| Produk Favorit Hari Ini | DISKON-PENJUAL+SUBSIDI-SHOPEE | SUBSIDI | teks sesi "Mendapatkan Voucher Shopee" |
+| Co-Fund Voucher | DISKON-PENJUAL+SUBSIDI-SHOPEE | SUBSIDI | `absorbed_by 2`, Shopee 50% (Promo XTRA) / 30%; `min_seller_budget` Rp250rb; diproses H-1 |
+| Program Promosi VIP | DISKON-PENJUAL+SUBSIDI-SHOPEE | SUBSIDI | label "Dukungan hingga X%" (Shopee 1–4%) |
+| Nominasi Pintar | DISKON-PENJUAL | GRATIS | "Harga sepenuhnya dari Penjual"; isi Harga Promo Terbaik ≥ harga minimum rumus |
+| Garansi Harga Terbaik | DISKON-PENJUAL(+SUBSIDI-SHOPEE) | GRATIS / SUBSIDI bila `rebate_status`/`voucher_list` ada | `must_win_floor_price`, `platform_rebate_ratio` |
+| Serbu Rabu (produk) | DISKON-PENJUAL | GRATIS | syarat Promo XTRA (KOMISI 4,5%) |
+| Paket Kampanye / slot berbayar / Ads Campaign Accelerator | BERBAYAR / KOMISI | BERBAYAR | `paid_slot_setting`, `charge_type` [cek] |
+| Iklan Produk GMV Max ROAS/Auto, Otomatis, Toko+, Live, Video, Search Brand, Brand Max | BERBAYAR | BERBAYAR | saldo prabayar + PPN 11%, tidak bisa refund; Iklan Live = CPM |
+| Mode Modal Dinamis, Auto Budget Increase, Campaign Surge, Akselerasi Performa | BERBAYAR | BERBAYAR | menambah belanja otomatis; Campaign Surge modal +20% s.d. 5×/hari |
+| Proteksi ROAS | SUBSIDI-SHOPEE | SUBSIDI | Saldo 1:1, kedaluwarsa 180 hari; Iklan Otomatis butuh auto-escrow |
+| Voucher Spesial Toko (Smart Booster) | SUBSIDI-SHOPEE | SUBSIDI | 100% Shopee, hanya saat iklan aktif & saldo ada |
+| Bonus Saldo / Program Iklan (misi) | SUBSIDI-SHOPEE | SUBSIDI | cepat kedaluwarsa; 1:1 butuh saldo berbayar |
+| Hemat Biaya Layanan GOX (pengguna iklan) | SUBSIDI-SHOPEE (syarat BERBAYAR) | SUBSIDI | GOX −0,5 s.d. −2 poin bila biaya iklan bersih ≥4% penjualan |
+| Diagnosis/rekomendasi/laporan iklan, Riwayat Pengaturan | GRATIS | GRATIS | – |
+| KomisiXTRA Produk/Khusus, Promo MCN, AMS Max | KOMISI | KOMISI | % × bayar pembeli × 1,11 (PPN); tidak langsung 50%; Promo MCN tarif min 10–20% umum; AMS Max belum ada izin di toko uji [cek] |
+| Sampel Gratis / Sampel Dana Kembali | BERBAYAR | BERBAYAR | produk + ongkir; Dana Kembali bila target pesanan affiliate tercapai ≤60 hari |
+| Iklan Affiliate Meta | BERBAYAR | BERBAYAR | saldo terpisah + PPN 11% |
+| Subsidi komisi Shopee (`shopee_subsidy`), misi kreator (`taskList`) | SUBSIDI-SHOPEE | SUBSIDI | kampanye tertentu [cek] |
+| Shopee Live / Video (siaran, upload, insight, tag produk) | GRATIS | GRATIS | Live hanya bila akun `liveAuth` |
+| Harga Spesial Live Penjual, Promo Livestream Affiliate | DISKON-PENJUAL(+KOMISI) | GRATIS (+KOMISI bila lewat affiliate) | – |
+| Live XTRA / Video XTRA | POTONGAN-BIAYA-LAYANAN | KOMISI | 3% (2% bila Promo XTRA), maks Rp20rb/qty, hanya pesanan kanal itu; voucher Live/Video dasar dibiayai Shopee (SUBSIDI) |
+| Gratis Ongkir XTRA, Promo XTRA (4,5%), Promo XTRA+ (6,5%), SPayLater XTRA 0% (2,5%/4%), Pre-Order (3%) | POTONGAN-BIAYA-LAYANAN | KOMISI | GOX 1,5–13% (cap Rp60/80rb); ongkir & voucher program dibiayai Shopee |
+| Free Trial Promo XTRA / XTRA+ | SUBSIDI-SHOPEE | SUBSIDI → KOMISI | 14 hari (0% / 4,5%), **otomatis lanjut** tarif normal bila tidak berhenti; `keuangan.js program` memberi alarm H-3 |
+| Insentif UMK (50% admin) | PEMERINTAH | SUBSIDI | lewat SAPA UMKM; status tidak terbaca di SC [cek] |
+| Kesehatan Toko, Penalti Saya, Banding, Manajemen Chat, Template, Penilaian & balas ulasan | GRATIS | GRATIS | – |
+| Keuntungan Star+ (cashback ≤3% isi saldo iklan, kuota koin lebih besar, voucher cashback pembeli) | SUBSIDI-SHOPEE | SUBSIDI | edu 7008 |
+| Biaya Proses Pesanan | WAJIB | – (bukan aksi) | Rp1.250/pesanan selesai (rincian penghasilan) |
+| Business Insights, Seller Coach, Pengumuman, Edu Hub, Kalkulator Biaya | GRATIS/INFO | GRATIS | Kalkulator Biaya & Penghasilan Saya butuh verifikasi password oleh pemilik |
+| ChatGPT Business (banner SC) | GRATIS sementara | GRATIS | uji coba 6 bulan pihak ketiga; cek biaya setelah trial [cek] |

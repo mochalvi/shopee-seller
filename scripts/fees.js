@@ -1,58 +1,106 @@
 // Fee engine: net per pcs from a price, and the lowest "...99" price that reaches a net target.
 // Pure functions, no I/O besides reading data/tarif.json.
 const T = require('../data/tarif.json');
+const P = T.program;
+
+// Tanggal pesanan DIBUAT (tarif berjadwal mengikuti tanggal ini). Default: hari ini WIB.
+function tanggalIso(t) {
+  if (t == null || t === '') return new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  const s = String(t).trim(), m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)) || new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) !== iso) throw new Error(`Tanggal tidak valid: "${t}" (pakai YYYY-MM-DD atau DD-MM-YYYY)`);
+  return iso;
+}
 
 // Build fee components (pct of price after seller discount, optional Rp cap per pcs).
-// opt: { admin, kategori, goxGrup, ukuran:'biasa'|'khusus', gox:true, promoXtra, promoXtraPlus, kanal:'live'|'video', pph22, umk, iklanGox, mall }
+// opt: { admin, kategori, goxGrup, ukuran:'biasa'|'khusus', gox, promoXtra, promoXtraPlus, freeTrial, kanal:'live'|'video',
+//        pph22, umk, iklanGox, mall, tanggal, spaylater:3|6, po, umurProduk (hari) }
 function komponen(opt = {}) {
-  const k = [];
-  let admin = opt.admin != null ? Number(opt.admin) : adminDariKategori(opt.kategori);
-  if (admin == null) throw new Error('Persen admin tidak diketahui: isi --admin <persen> atau --kategori "<path kategori>".');
-  if (opt.umk) admin = admin / 2; // insentif UMK 50% biaya admin (SAPA UMKM)
+  const tgl = tanggalIso(opt.tanggal), mall = !!opt.mall, sejak = d => !d || tgl >= d, k = [];
+  let admin = opt.admin != null ? Number(opt.admin) : adminDariKategori(opt.kategori, { mall });
+  if (admin == null || !Number.isFinite(admin)) throw new Error(`Persen admin${mall ? ' Mall' : ''} tidak diketahui: isi --admin <persen>${mall ? ' (--admin-mall di --banding-segmen)' : ''} atau jalur --kategori "L1 > L2 > L3" yang lebih lengkap.`);
+  if (opt.umk && sejak(P.umk.berlaku_mulai)) admin *= P.umk.faktor_admin; // insentif UMK 50% biaya admin (SAPA UMKM)
   k.push({ nama: 'admin', pct: admin });
-  if (opt.mall) k.push({ nama: 'pembayaran mall', ...T.program.mall_pembayaran });
+  if (mall) k.push({ nama: 'pembayaran mall', ...P.mall_pembayaran });
   if (opt.gox) {
-    const grup = (opt.goxGrup || grupDariKategori(opt.kategori) || '').toUpperCase();
+    const baru = !goxLama(tgl, mall), tb = baru ? T.gox : T.gox.lama;
+    const grup = String(opt.goxGrup || grupDariKategori(opt.kategori, { lama: !baru }) || '').toUpperCase();
     const ukuran = opt.ukuran === 'khusus' ? 'khusus' : 'biasa';
-    const tabel = T.gox[ukuran + (opt.iklanGox ? '_pengguna_iklan' : '')];
-    if (!(grup in tabel)) throw new Error('Grup GOX tidak diketahui: isi --gox-grup A..H.');
-    k.push({ nama: `GOX ${grup} ${ukuran}`, pct: tabel[grup], cap: T.gox.cap[ukuran] });
+    if (opt.iklanGox && !baru) throw new Error('Tarif GOX pengguna iklan untuk periode tarif lama tidak tersedia [cek]; hitung tanpa --iklan-gox.');
+    const tabel = tb[ukuran + (opt.iklanGox ? '_pengguna_iklan' : '')];
+    if (!(grup in tabel)) throw new Error('Grup GOX tidak diketahui: isi --gox-grup A..H atau jalur --kategori yang lebih lengkap.');
+    k.push({ nama: `GOX ${grup} ${ukuran}${baru ? '' : ' (tarif lama)'}`, pct: tabel[grup], cap: tb.cap[ukuran] });
   }
-  if (opt.promoXtraPlus) k.push({ nama: 'Promo XTRA+', ...T.program.promo_xtra_plus });
-  else if (opt.promoXtra) k.push({ nama: 'Promo XTRA', ...T.program.promo_xtra });
+  const ft = opt.freeTrial ? ' (free trial)' : '';
+  if (opt.promoXtraPlus) k.push({ nama: 'Promo XTRA+' + ft, pct: ft ? P.free_trial.promo_xtra_plus : P.promo_xtra_plus.pct, cap: P.promo_xtra_plus.cap });
+  else if (opt.promoXtra) k.push({ nama: 'Promo XTRA' + ft, pct: ft ? P.free_trial.promo_xtra : P.promo_xtra.pct, cap: P.promo_xtra.cap });
   if (opt.kanal === 'live' || opt.kanal === 'video') {
-    const p = T.program[opt.kanal + '_xtra'];
+    const p = P[opt.kanal + '_xtra'];
     k.push({ nama: opt.kanal + ' XTRA', pct: opt.promoXtra || opt.promoXtraPlus ? p.pct_jika_promo_xtra : p.pct, cap: p.cap });
   }
-  if (opt.pph22) k.push({ nama: 'PPh 22', pct: T.program.pph22.pct });
+  if (opt.spaylater != null) {
+    const pct = P.spaylater_xtra['tenor_' + opt.spaylater];
+    if (pct == null) throw new Error('--spaylater harus 3 atau 6 (tenor bulan)');
+    k.push({ nama: `SPayLater XTRA ${opt.spaylater} bln`, pct });
+  }
+  if (opt.po && sejak(P.preorder.berlaku_mulai) && !poBebas(opt)) k.push({ nama: 'Pre-Order', pct: P.preorder.pct });
+  if (opt.pph22 && sejak(P.pph22.berlaku_mulai)) k.push({ nama: 'PPh 22', pct: P.pph22.pct });
   return k.map(({ nama, pct, cap }) => ({ nama, pct, cap }));
 }
 
-// Category path "Top > Sub > Leaf": match the deepest level first ("Makanan & Minuman" would otherwise hit "Minuman").
-function cariLevel(kat, daftar) {
+// PO bebas biaya: kategori pengecualian, produk < 30 hari sejak upload, atau dibeli via Live (edu 26517).
+function poBebas({ kategori, umurProduk, kanal }) {
+  if (kanal === 'live' || (umurProduk != null && umurProduk < P.preorder.bebas_umur_hari)) return true;
+  const lv = String(kategori || '').split('>').map(s => s.trim().toLowerCase());
+  return P.preorder.bebas_kategori.some(x => { const [ind, jenis] = x.toLowerCase().split(' > '); return lv[0] === ind && lv.slice(1).includes(jenis); });
+}
+
+// Category path "L1 > L2 > L3" (wajib mulai dari L1): deepest level first. Entri ber-induk hanya cocok bila induk = L1
+// (nama sama di L1 lain bisa beda tarif, mis. "Minyak", "Atasan"); jalur L1 saja yang tarifnya campuran sengaja null.
+const RX = new Map(), rx = p => RX.get(p) || RX.set(p, new RegExp(p, 'i')).get(p);
+function cariLevel(kat, daftar, ganda = []) {
   if (!kat) return null;
-  for (const lvl of String(kat).split('>').map(s => s.trim()).reverse()) {
-    const hit = daftar.find(a => new RegExp(a.pola, 'i').test(lvl));
+  const lv = String(kat).split('>').map(s => s.trim()).filter(Boolean), l1 = (lv[0] || '').toLowerCase();
+  // entri tanpa induk = nama L1, jadi hanya boleh cocok di level pertama (bukan sub bernama sama di L1 lain)
+  const cocok = (l, i) => a => (a.induk ? a.induk.toLowerCase() === l1 : i === 0) && rx(a.pola).test(l), low = lv.map(s => s.toLowerCase());
+  for (let i = lv.length - 1; i >= 0; i--) {
+    const l = lv[i];
+    const kand = ganda.filter(cocok(l, i)).concat(daftar.filter(cocok(l, i))); // jenis sama di 2 sub satu L1: utamakan sub yang ada di jalur
+    const hit = kand.find(a => a.sub && low.includes(a.sub.toLowerCase())) || kand[0];
     if (hit) return hit;
   }
   return null;
 }
-const adminDariKategori = kat => cariLevel(kat, T.admin_kategori)?.admin ?? null;
-const grupDariKategori = kat => cariLevel(kat, T.gox.grup_kategori)?.grup ?? null;
+const tabelAdmin = mall => (mall ? T.mall : T);
+const tabelGrup = lama => (lama ? T.gox.lama : T.gox);
+const adminDariKategori = (kat, { mall } = {}) => cariLevel(kat, tabelAdmin(mall).admin_kategori, tabelAdmin(mall).admin_kategori_ganda)?.admin ?? null;
+const grupDariKategori = (kat, { lama } = {}) => cariLevel(kat, tabelGrup(lama).grup_kategori, tabelGrup(lama).grup_kategori_ganda)?.grup ?? null;
+// Baris tabel yang cocok (untuk ditampilkan ke user sebagai bukti).
+const goxLama = (tanggal, mall) => tanggalIso(tanggal) < (mall ? T.gox.berlaku_mulai_mall : T.gox.berlaku_mulai);
+function labelKategori(kat, { mall, tanggal } = {}) {
+  const lama = goxLama(tanggal, mall);
+  const g = cariLevel(kat, tabelGrup(lama).grup_kategori, tabelGrup(lama).grup_kategori_ganda)?.label;
+  return { admin: cariLevel(kat, tabelAdmin(mall).admin_kategori, tabelAdmin(mall).admin_kategori_ganda)?.label ?? null, gox: g ? g + (lama ? ' (pemetaan lama)' : '') : null };
+}
+
+// Rupiah per komponen dibulatkan terpisah ke rupiah terdekat, 0,5 naik (cocok dengan rincian penghasilan nyata).
+const bulat = x => Math.round(x + 1e-6);
 
 // Net per pcs. diskon = Rp per pcs ditanggung penjual; voucher = Rp per pesanan ditanggung penjual.
+// Biaya dihitung per PESANAN (cap × qty) lalu dibagi qty; `pesanan` memuat angka seperti di rincian penghasilan.
 function hitung({ harga, qty = 1, diskon = 0, voucher = 0, komp, proses = T.biaya_proses_per_pesanan }) {
-  const base = harga - diskon - voucher / qty;
-  const biaya = komp.map(c => ({ nama: c.nama, pct: c.pct, rp: Math.min(base * c.pct / 100, c.cap ?? Infinity) }));
-  const total = biaya.reduce((s, b) => s + b.rp, 0) + proses / qty;
-  return { harga, base: r(base), biaya: biaya.map(b => ({ ...b, rp: r(b.rp) })), proses: r(proses / qty), bersih: r(base - total) };
+  const sub = (harga - diskon) * qty - voucher;
+  const biaya = komp.map(c => ({ nama: c.nama, pct: c.pct, rp: bulat(Math.min(sub * c.pct / 100, (c.cap ?? Infinity) * qty)) }));
+  const bersih = sub - biaya.reduce((s, b) => s + b.rp, 0) - proses;
+  return { harga, base: r(sub / qty), biaya: biaya.map(b => ({ ...b, rp: r(b.rp / qty) })), proses: r(proses / qty), bersih: r(bersih / qty),
+    pesanan: { subtotal: sub, biaya, proses, bersih } };
 }
 
 // Lowest price ending in ...99 (ceil to 100, minus 1) whose net >= target. Caps make it nonlinear, so walk from the closed form.
 function hargaUntuk({ target, qty = 1, komp, proses = T.biaya_proses_per_pesanan }) {
   const pct = komp.reduce((s, c) => s + c.pct, 0) / 100;
   let h = Math.ceil((target + proses / qty) / (1 - pct) / 100) * 100 - 1;
-  const ok = x => hitung({ harga: x, qty, komp, proses }).bersih >= target - 0.5;
+  const ok = x => hitung({ harga: x, qty, komp, proses }).pesanan.bersih >= (target - 0.5) * qty;
   while (!ok(h)) h += 100;
   while (h - 100 > 0 && ok(h - 100)) h -= 100;
   return h;
@@ -67,7 +115,8 @@ function verdict(bersih, target, toleransi = 5) {
 
 // Tumpukan promo kasus terburuk, semua per pcs kecuali disebut per pesanan.
 // o: { harga, qty, komp, proses, diskon (Rp/pcs), diskonPct, paketPct, voucher (Rp/pesanan) | voucherPct + voucherMaks,
-//      minBelanja, cofundPorsi (% voucher yang ditanggung penjual, default 100), koinPct + koinMaks, amsPct, ongkirToko (Rp/pesanan) }
+//      minBelanja, cofundPorsi (% voucher yang ditanggung penjual, default 100), koinPct + koinMaks, amsPct, amsTL (% porsi pesanan
+//      affiliate tidak langsung, dihitung 50%), ongkirToko (Rp/pesanan) }
 // Diskon/paket/voucher porsi penjual mengurangi basis biaya %; koin, komisi AMS, ongkir toko TIDAK (kasus terburuk).
 function tumpuk(o) {
   const { harga, qty = 1, komp, proses = T.biaya_proses_per_pesanan } = o;
@@ -78,31 +127,42 @@ function tumpuk(o) {
   const vPenjual = v * (o.cofundPorsi ?? 100) / 100;
   const h = hitung({ harga, qty, diskon: harga - h2, voucher: vPenjual, komp, proses });
   const bayar = sub - v; // dasar koin & komisi AMS: total bayar pembeli setelah voucher, tanpa ongkir
+  const faktorAms = 1 - 0.5 * (o.amsTL || 0) / 100; // pesanan tidak langsung dikenai 50% komisi
   const lain = [
-    { nama: 'koin cashback penjual', rp: Math.min(bayar * (o.koinPct || 0) / 100, o.koinMaks ?? Infinity) / qty },
-    { nama: 'komisi AMS (+PPN 11%)', rp: bayar * (o.amsPct || 0) / 100 * 1.11 / qty },
-    { nama: 'promo ongkir toko', rp: (o.ongkirToko || 0) / qty },
+    { nama: 'koin cashback penjual', rp: bulat(Math.min(bayar * (o.koinPct || 0) / 100, o.koinMaks ?? Infinity)) },
+    { nama: 'komisi AMS (+PPN 11%)', rp: bulat(bayar * (o.amsPct || 0) / 100 * faktorAms * 1.11) },
+    { nama: 'promo ongkir toko', rp: o.ongkirToko || 0 },
   ].filter(x => x.rp > 0);
-  const bersih = h.bersih - lain.reduce((s, x) => s + x.rp, 0);
-  return { ...h, diskon: r(harga - h2), voucher: r(v), voucher_penjual: r(vPenjual), bayar_per_pcs: bayar / qty,
-    potongan_lain: lain.map(x => ({ ...x, rp: r(x.rp) })), bersih: r(bersih) };
+  const bersih = h.pesanan.bersih - lain.reduce((s, x) => s + x.rp, 0);
+  return { ...h, diskon: r(harga - h2), voucher: r(v), voucher_penjual: r(vPenjual), subtotal: sub, bayar_per_pcs: bayar / qty,
+    potongan_lain: lain.map(x => ({ ...x, rp: r(x.rp / qty) })), bersih: r(bersih / qty), bersih_pesanan: bersih };
 }
 
-// Diskon tambahan maksimum (Rp/pcs & %) sebelum bersih < target. Bersih turun monoton terhadap diskon -> bisection.
-// Syarat min. belanja diabaikan (voucher dianggap tetap berlaku, kasus terburuk): kalau tidak, voucher yang hilang membuat bersih naik dan bisection salah.
+// Diskon tambahan maksimum (Rp/pcs & %) dengan bersih >= target. Bersih turun monoton terhadap diskon, KECUALI saat subtotal
+// jatuh di bawah min. belanja: voucher hilang dan bersih melompat naik. Jadi dua segmen ([voucher berlaku], [voucher hilang]),
+// bisection per segmen; `segmen` = rentang diskon yang aman (bisa berlubang).
 function ruangDiskon({ target, ...o }) {
-  const ok = d => tumpuk({ ...o, minBelanja: 0, diskon: (o.diskon || 0) + d }).bersih >= target - 0.5;
-  const cat = o.minBelanja ? { catatan: 'min. belanja diabaikan: voucher dianggap tetap berlaku (kasus terburuk)' } : {};
-  if (!ok(0)) return { rp: 0, pct: 0, kurang: true, ...cat };
-  let lo = 0, hi = o.harga;
-  while (hi - lo > 1) { const m = Math.floor((lo + hi) / 2); ok(m) ? (lo = m) : (hi = m); }
-  return { rp: lo, pct: Math.floor(lo / o.harga * 1000) / 10, ...cat };
+  const qty = o.qty || 1, at = d => tumpuk({ ...o, diskon: (o.diskon || 0) + d });
+  const ok = d => at(d).bersih_pesanan >= (target - 0.5) * qty;
+  const akhir = (pred, a, b) => { while (b - a > 1) { const m = Math.floor((a + b) / 2); pred(m) ? (a = m) : (b = m); } return a; }; // pred(a) benar
+  const segmen = [];
+  let batas = [[0, o.harga]];
+  if (o.minBelanja && at(0).subtotal >= o.minBelanja) {
+    const t = at(o.harga).subtotal >= o.minBelanja ? o.harga : akhir(d => at(d).subtotal >= o.minBelanja, 0, o.harga);
+    batas = t < o.harga ? [[0, t], [t + 1, o.harga]] : [[0, t]];
+  }
+  for (const [a, b] of batas) if (ok(a)) segmen.push([a, ok(b) ? b : akhir(ok, a, b)]);
+  const gabung = segmen.reduce((s, x) => (s.length && s.at(-1)[1] + 1 === x[0] ? (s.at(-1)[1] = x[1], s) : [...s, x]), []);
+  if (!gabung.length) return { rp: 0, pct: 0, kurang: true };
+  const rp = gabung.at(-1)[1], hasil = { rp, pct: Math.floor(rp / o.harga * 1000) / 10 };
+  if (gabung.length > 1 || gabung[0][0] > 0) Object.assign(hasil, { segmen: gabung, catatan: 'Hanya rentang diskon di `segmen` yang aman: di luar itu voucher (min. belanja) membuat bersih < target.' });
+  return hasil;
 }
 
-// Komisi AMS % maksimum yang masih menjaga bersih >= target (linear: tiap 1% = 1,11% dari total bayar/pcs).
+// Komisi AMS % maksimum yang masih menjaga bersih >= target (linear: tiap 1% = 1,11% x faktor tak langsung dari total bayar/pcs).
 function amsMaks({ target, ...o }) {
-  const t = tumpuk({ ...o, amsPct: 0 });
-  return Math.max(0, Math.floor((t.bersih - target) / (t.bayar_per_pcs * 1.11) * 1000) / 10);
+  const t = tumpuk({ ...o, amsPct: 0 }), f = 1 - 0.5 * (o.amsTL || 0) / 100;
+  return Math.max(0, Math.floor((t.bersih - target) / (t.bayar_per_pcs * 1.11 * f) * 1000) / 10);
 }
 
 // ROAS impas = harga ÷ uang yang boleh habis untuk iklan per pcs. Tanpa HPP = iklan memakan seluruh bersih (laba < 0!).
@@ -137,8 +197,33 @@ function grosir({ target, tingkat, komp, promoVip = false, proses = T.biaya_pros
   });
 }
 
+// Banding segmen (K2): bersih Non-Mall (Non-Star = Star = Star+) vs Mall × kombinasi program, pada harga dan/atau target yang sama.
+const KOMBINASI = [
+  ['tanpa program', {}],
+  ['GOX', { gox: true }],
+  ['GOX + Promo XTRA', { gox: true, promoXtra: true }],
+  ['GOX + Promo XTRA+', { gox: true, promoXtraPlus: true }],
+  ['GOX + Live XTRA (pesanan Live)', { gox: true, kanal: 'live' }],
+  ['GOX + Promo XTRA + Live XTRA (pesanan Live)', { gox: true, promoXtra: true, kanal: 'live' }],
+  ['GOX + Promo XTRA + Video XTRA (pesanan Video)', { gox: true, promoXtra: true, kanal: 'video' }],
+];
+function bandingSegmen({ harga, target, qty = 1, adminMall, ...o }) {
+  const rows = [];
+  for (const mall of [false, true]) for (const [kombinasi, p] of KOMBINASI) {
+    const row = { segmen: mall ? 'Mall' : 'Non-Mall', kombinasi };
+    try {
+      const komp = komponen({ ...o, admin: mall ? adminMall : o.admin, mall, ...p });
+      row.potongan_pct = Math.round(komp.reduce((s, c) => s + c.pct, 0) * 100) / 100;
+      if (harga != null) row.bersih = hitung({ harga, qty, komp }).bersih;
+      if (target != null) { row.harga_min = hargaUntuk({ target, qty, komp }); if (harga != null) row.verdict = verdict(row.bersih, target); }
+    } catch (e) { row.error = e.message; }
+    rows.push(row);
+  }
+  return rows;
+}
+
 const r = x => Math.round(x);
 const rp = x => 'Rp' + Math.round(x).toLocaleString('id-ID');
 
-module.exports = { T, komponen, hitung, hargaUntuk, verdict, adminDariKategori, grupDariKategori, rp,
-  tumpuk, ruangDiskon, amsMaks, roasBep, ukuranDariDimensi, umurTarif, vip, grosir };
+module.exports = { T, komponen, hitung, hargaUntuk, verdict, adminDariKategori, grupDariKategori, labelKategori, cariLevel, tanggalIso, poBebas, rp,
+  tumpuk, ruangDiskon, amsMaks, roasBep, ukuranDariDimensi, umurTarif, vip, grosir, bandingSegmen, KOMBINASI };

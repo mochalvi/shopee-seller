@@ -113,3 +113,53 @@ test('registri toko + port terlarang', async t => {
   await assert.rejects(c.targets(9444), e => e.exit === 4);
   assert.doesNotThrow(() => c.cekPort(9222));
 });
+
+test('IZIN: endpoint baca false-positive lolos, tulis tetap ditolak', () => {
+  lolos('/api/pas/v1/topup/get_setting/', 'POST', {});
+  lolos('/api/pas/v1/topup/get_auto_topup_setting/', 'POST', {});
+  lolos('/api/pas/v1/topup/auto_escrow/get_setting/', 'POST', {});
+  lolos('/api/pas/v1/topup/auto_escrow/get_eligibility/');
+  lolos('/api/pas/v1/topup/auto_escrow/get_estimated_auto_ads_data/', 'POST', { roi_two_target: 1000000 });
+  lolos('/api/pas/v1/wallet/list_free_ads_credit/', 'POST', {});
+  lolos('/api/pas/v1/campaign_day/get_surge_setting/', 'POST', {});
+  lolos('/api/appeal_center/v1/sc/integration/list');
+  lolos('/api/appeal_center/v1/sc/appeal_ticket/list?page=1&page_size=10&appeal_module_id=101');
+  // "creator" bukan "create": lolos tanpa IZIN (catatan eksplorasi keliru menganggapnya ditolak).
+  lolos('/api/supply/creator/promotion/sellerCenter/taskList?reqTimestamp=1&liveAdsRefresh=0');
+  lolos('/api/v3/affiliateplatform/creator/list', 'POST', {});
+  lolos('/api/supply/creator/promotion/sellerCenter/rewardOverview?t=1');
+
+  tolak('/api/pas/v1/topup/edit_auto_topup_setting/', 'POST', {});
+  tolak('/api/pas/v1/topup/claim_voucher/', 'POST', {});
+  tolak('/api/pas/v1/topup/auto_escrow/set_setting/', 'POST', {});
+  tolak('/api/pas/v1/topup/get_setting/x/', 'POST', {});                       // bukan path persis
+  tolak('/api/pas/v1/topup/get_setting/../create/', 'POST', {});               // dot-segment dinormalisasi
+  tolak('/api/pas/v1/campaign_day/set_surge_setting/', 'POST', {});
+  tolak('/api/pas/v1/topup/get_setting/?action=delete', 'POST', {});           // query tetap dicek
+  tolak('/api/appeal_center/v1/sc/appeal_ticket/action', 'POST', {});
+  tolak('/api/appeal_center/v1/sc/appeal_ticket/list', 'POST', {});            // hanya GET
+  tolak('/api/appeal_center/v1/sc/appeal_ticket/list?appeal_module_id=appeal'); // nilai query tetap dicek
+  tolak('/api/appeal_center/v1/sc/integration/list?x=appeal');
+  tolak('/api/supply/creator/promotion/sellerCenter/createTask');
+  tolak('/api/mkt/cmt/commonscene/get_auto_nomination_list', 'POST', {});      // nominat* tetap ditolak
+  tolak('/api/mkt/cmt/commonscene/get_auto_nomination_toggle', 'POST', {});
+  tolak('/api/v3/affiliateplatform/gql', 'POST', { query: 'mutation { a }' });
+});
+
+test('pilihTab: origin persis, bukan login/edu', () => {
+  const t = url => ({ type: 'page', url });
+  assert.equal(c.pilihTab([t('https://seller.shopee.co.idc/portal'), t('https://seller.shopee.co.id.evil.example/')]), undefined);
+  assert.equal(c.pilihTab([t('https://seller.shopee.co.id/edu/article/1'), t('https://seller.shopee.co.id/account/signin?next=x')]), undefined);
+  assert.equal(c.pilihTab([t('https://seller.shopee.co.id/edu/article/1'), t('https://seller.shopee.co.id/portal/sale?from=/edu/')]).url, 'https://seller.shopee.co.id/portal/sale?from=/edu/');
+  assert.equal(c.pilihTab([{ type: 'service_worker', url: 'https://seller.shopee.co.id/sw.js' }]), undefined);
+});
+
+test('Tab: WS tertutup menolak perintah tertunda & berikutnya (exit 3)', async () => {
+  const ws = { send() {}, close() {} };
+  const tab = new c.Tab(ws);
+  const p = tab.send('Runtime.evaluate', {}, 5000);
+  ws.onclose();
+  await assert.rejects(p, e => e.exit === 3);
+  await assert.rejects(tab.send('Page.enable'), e => e.exit === 3);
+  assert.equal(tab.pending.size, 0);
+});

@@ -45,7 +45,7 @@ const r = await fetch(u, { credentials: 'include' });
 
 Perilaku `api()` di `cdp.js` (otomatis): `fetch` ter-redirect ke URL berisi `signin/login/verify/captcha` → exit 3; path `/api/` membalas non-JSON → exit 3; 401/403 → exit 3; 429 → exit 5 dengan pesan back-off (hormati `Retry-After`, bila tidak ada tunggu ≥10 menit; **tidak ada retry otomatis**). Hasil `api()` = JSON respons, dengan properti non-enumerable `_http = { status, redirected, url }` (url sudah dibersihkan dari `SPC_CDS`).
 
-Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeout 60 detik per perintah CDP (`Tab.send`), jeda antar request, batas halaman per run, tanpa `Input.*` (klik/ketik) di kolektor.
+Etika: tab milik sendiri (tutup setelah selesai, lihat 1.8), tab user tidak disentuh, timeout 60 detik per perintah CDP (`Tab.send`), jeda antar request, batas halaman per run, tanpa `Input.*` (klik/ketik) di kolektor.
 
 ### 1.4 Kode exit skrip
 | Exit | Arti | Tindakan agen |
@@ -65,7 +65,19 @@ Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeo
 - GraphQL (`.../gql`): hanya **POST** dengan body `{query: "query ..."}` tanpa kata `mutation`/`subscription`. GET ke gql → tolak. Path dan query gql tetap dicek kata MUTASI (mis. `.../delete/gql` atau `gql?action=delete` → tolak).
 - Uji guard: `node --test "<skill>/scripts/tests/*.test.js"` (pakai glob; Node 24 tidak menerima folder sebagai argumen `--test`).
 - Non-GET hanya untuk nama baca (lihat BACA-POST).
-- Fail-closed: beberapa endpoint baca di registri tertolak karena namanya mengandung kata tulis (`/api/appeal_center/...`, `.../toggle/`, `get_shop_toggle`, `get_auto_nomination_toggle`). Untuk data itu, buka halamannya lewat `openPage()` atau minta user.
+- Fail-closed: endpoint baca yang namanya mengandung kata tulis tetap tertolak (`.../toggle/`, `get_shop_toggle`, semua `*nominat*` termasuk `get_auto_nomination_list|toggle`, gql `mutation`). Untuk data itu, buka halamannya lewat `openPage(..., {capture})` atau minta user.
+- **Pengecualian sempit `IZIN`** (cdp.js, per 10-12-2026, sumber eksplorasi iklan & kesehatan-chat): pathname **persis** (+ `/` akhir opsional), metode terbatas; query tetap dicek kata MUTASI. Menambah entri = perubahan kode yang ditinjau user, bukan melonggarkan pola.
+
+| Path | Metode | Kata yang salah kena | Uji live 10-12-2026 |
+|---|---|---|---|
+| `/api/pas/v1/topup/get_setting/`, `/topup/get_auto_topup_setting/` | GET, POST | `top_?up` | get_setting code 0 (PPN `tax.current_tax_rate` ×100.000 = 11%) |
+| `/api/pas/v1/topup/auto_escrow/get_setting/`, `get_eligibility/`, `get_estimated_auto_ads_data/` | GET, POST | `top_?up` | get_eligibility code 0 |
+| `/api/pas/v1/wallet/list_free_ads_credit/` | GET, POST | `edit` dalam "cr**edit**" | body `{}` → code 5 (param belum diketahui) [cek] |
+| `/api/pas/v1/campaign_day/get_surge_setting/` | GET, POST | `_set` dalam "_set**ting**" | code 0 (`toggle_on`) |
+| `/api/appeal_center/v1/sc/integration/list` | GET | `appeal` | code 200 |
+| `/api/appeal_center/v1/sc/appeal_ticket/list` (kunci query `appeal_module_id` dikecualikan, nilainya tetap dicek) | GET | `appeal` | code 200 |
+
+- Path ber-segmen `creator` (`/api/supply/creator/promotion/sellerCenter/*`, `/api/v3/affiliateplatform/creator/list`) **tidak** ditolak guard: "creator" tidak memuat "create". Catatan eksplorasi yang menyebutnya ditolak keliru. Data kreator = pihak ketiga → simpan agregat saja.
 - `openPage()` hanya menerima `https://seller.shopee.co.id` dan `https://shopee.co.id` (tanpa user/port); selain itu exit 6.
 
 ### 1.6 Registri toko runtime (`toko.json`)
@@ -77,10 +89,40 @@ Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeo
 - Port terlarang (browser project lain): env `SHOPEE_FORBIDDEN_PORTS="9333,9444"` → `targets()`/`openPage()` menolak dengan exit 4 sebelum konek.
 
 ### 1.7 Satuan dan kesiapan data
-- Harga di API pembeli (`search_items`) dan seller-coach (`seller-competing-products`, `top-products`) = **×100.000** → bagi `1e5`. Satuan harga di API produk seller (`search_product_list`) [cek mentah vs ×1e5].
+Konvensi satuan per keluarga API (eksplorasi 10-12-2026; helper di `scripts/lib-kolektor.js`):
+
+| Keluarga API | Uang | Persen / rasio | Waktu | Helper |
+|---|---|---|---|---|
+| `/api/v3/order`, `/api/v4/accounting`, `/api/marketing`, `/api/mkt/*`, `/api/pas`, AMS REST, seller-coach harga, `search_items` pembeli | Rp ×100.000 (kecuali `display_*_amount` retur & `get_one_order.total_price/order_price` = string Rp biasa) | ROAS PAS ×100.000 (`670000` = 6,7); persen program PAS & tarif AMS ×1.000 (`4000` = 4%); co-fund mkt & pajak PAS ×100.000 (`5000000` = 50%, `1100000` = 11%); `*_x100` = ×100 | epoch **detik** UTC (WIB = +7 jam); `4102416000` = tanpa batas; `0` = tidak ada | `rp100k`, `x100k`, `pct1k`, `pct100k`, `x100`, `wib` |
+| `/api/mydata/*` | Rp apa adanya | pecahan (`0.0117` = 1,17%); `-1000000` = tidak ada data | `dt=YYYYMMDD` | `pecahan`, `angka` (sentinel → null) |
+| `/api/supply/*` (Live/Video) | Rp apa adanya | – | durasi milidetik | `angka` |
+| `/api/sellergrowth` (Star), `/api/accounthealth` | `metric_numerical_value / metric_factor` | idem; `-1000000` = tidak ada data | `appeal/tip` milidetik | `metrik`, `wib` (ms otomatis bila > 1e12) |
+
+- Satuan harga di API produk seller (`search_product_list`) [cek mentah vs ×1e5]. `lowest_budget` game & `additional_fee` auto-escrow [cek].
 - Data Business Insights harian siap **setelah 09:00 WIB**. Sebelumnya agregat mengembalikan `code 60001 "data isn't ready"` (deret `points` harian kadang tetap ada). Cek: `GET /api/mydata/notice/data-ready-state/?page_type=traffic_overview|chat|product_diagnosis`.
 - `period` yang valid untuk mydata: `real_time | yesterday | past7days | past30days` dengan `start_time=0&end_time=0`. `day/week/month` dengan timestamp sendiri → `10006 invalid param` di beberapa endpoint; kecuali `traffic/dashboard/overview` yang memakai `period=day&dt=YYYYMMDD`.
 - Real-time diperbarui ±30 detik; halaman Utama/Produk/Penjualan/Promosi per jam.
+
+### 1.8 Kolektor: tab sendiri, jeda, simpan (`lib-kolektor.js`)
+- **Satu unit kerja = satu tab Seller Centre milik sendiri**: `c.tabBaru(port)` membuka tab baru ke `/api/selleraccount/shop_info/` (JSON same-origin, tanpa SPA, jadi tidak ada XHR tulis bawaan halaman), lalu **wajib** ditutup di `finally`. Alasan: tab bersama dengan agen/skrip lain membuat POST menggantung dan WS diputus diam-diam (eksplorasi 10-12-2026). WS tertutup → semua perintah tertunda ditolak exit 3 (tidak menggantung).
+- `c.seller(port)` (tab user yang sudah ada) hanya untuk skrip interaktif lama; memilih tab dengan origin persis `https://seller.shopee.co.id/` dan melewati `/account/signin` & `/edu/`.
+- `jalankanKolektor({port, shop, area, fn, maks=40})`: `--shop` wajib → `guard()` → `fn({tab, me, baca})` → `simpan()`. `baca(path, opt)` = `api()` dengan jeda ≥3 detik antar-request (termasuk request pertama setelah `guard()`) dan batas `maks` request per run (lewat → exit 5).
+- `simpan(shop, area, data)` → `<SHOPEE_DATA_DIR|./shopee-data>/<shop_id>/<area>/<YYYY-MM-DD WIB>.json` berisi `{schema_version, area, shop_id, tanggal, diambil (ISO +07:00), data}`; snapshot hari yang sama ditimpa.
+- `saringPII()` rekursif membuang objek `buyer`/`user`(`_info`) utuh, `buyer_(user|user_id|id|name|username|info|address|phone|portrait|avatar)*`, `*_name` (kecuali nama objek bisnis: `item_name, product_name, model_name, metric_name, campaign_name, display_name, …`), `user_name/username`, `user_id`, `order_sn`, `images` (foto ulasan), `*phone*`, `*address`/`address`, `*tracking*`, `comment(s)`, `email`, `recipient*`, `nickname`, isi chat (`last_message`, `latest_message_content`, …). Sengaja **tidak** membuang metrik agregat (`buyers`, `buyer_inquire_count`, `repeat_buyer_rate`, `address_count`) maupun `name` voucher/kampanye (perbaikan review 11-12-2026). Tambahan per kolektor lewat opsi `buang`. Nilai string tidak dipindai → jangan simpan teks bebas (mis. `content`).
+
+### 1.9 Peta endpoint per area (ringkas)
+Detail, contoh body, dan field: `research/eksplorasi/<area>.md` di repo pengembang (bukan bagian skill). Usulan kolektor C1–C25: `research/eksplorasi/INDEKS.md` §2B.
+
+| Area | Endpoint baca utama | Lewat capture/UI saja |
+|---|---|---|
+| Pesanan & keuangan | POST `/api/v3/order/search_order_list_index` (tab 300/400/500), GET `get_one_order`, POST `/api/v4/accounting/pc/seller_income/income_detail/get_order_income_components`, retur `/api/v4/seller_center/return/return_list/get_exceptional_case_list` | Penghasilan/Saldo (verifikasi password = DILARANG) |
+| Alat promo | `/api/marketing/v4/public/get_marketing_tool_list`, `discount/list|metrics`, `voucher/list|config`, `bundle_deal/*`, `add_on_deal/*`, `shop_flash_sale/get_time_slot_id|get_item_criteria`, `/api/crm/v2/query_promotion_rights` | wizard/pop-up |
+| Iklan (PAS, POST `/api/pas/v1/…`) | `wallet/get`, `meta/get_ads_data`, `homepage/query`, `config/get`, `setup_helper/get_recommended_roi_two_target`, `fss_program/get`, `smart_booster/get`, `transaction_history/get` (≤3 bulan), `rebate/get_overview` + entri IZIN di 1.5 | `banner/modify` (dipanggil halaman = MUTASI) |
+| Kampanye | POST `/api/mkt/cmt/get_landing_page_campaign_count|list` (view_flag 1–4), `commonscene/get_session_list`, `session/get_session_detail_for_sc`, `/api/mkt/bidding/get_item_match_list` | `*nominat*` (produk ternominasi, Nominasi Pintar) |
+| Kesehatan & chat | `/api/accounthealth/v1/sc/shops/overview|metric_list`, `metric/configs`, `penalty/*`, `/api/sellergrowth/v2/ps/landing_page`, `/api/mydata/v2/chat/dashboard/*`, `/api/chatbot/console/v1/*`, banding (IZIN) | `mini/conversation/attr` (token widget chat) |
+| Affiliate & konten | POST `/api/v3/affiliateplatform/gql` (query saja), REST `config/ams`, `permission/initial`, `dashboard/seller_daily`, `conversion/report/list` (≤50/halaman); `/api/supply/lm/sellercenter/account/info`, `/api/supply/sellercenter/video/v3/overview` | AutoAdd AMS (hanya mutation) |
+| Data & program | `/api/mydata/v3/dashboard/key-metrics`, `traffic/dashboard/overview`, `v4/product/performance`, `product/diagnosis/*`, `seller-coach/*`, `notice/data-ready-state`, `/api/sellergrowth/v1/sellerprogram/program/shop/cpp_list|cpp_recommend_list`, `program/detail` | daftar notifikasi |
+| Tarif publik (Edu) | `openPage('/edu/article/<id>')` + capture `help/api/v3/login/article/detail` (bukan `api()`: code 1008) | – |
 
 ## 2. Registri
 
@@ -164,7 +206,7 @@ Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeo
 | GET | `/api/v2/shops/sellerCenter/improveOverview/` | listing & pesanan terlambat perlu ditangani | ✓ | BACA-GET |
 | GET | `/api/v3/settings/get_rating_dashboard/` | ulasan 30 hari, tingkat ulasan, buruk belum dibalas | ✓ | BACA-GET |
 | GET | `/api/v3/settings/search_shop_rating_comments_new/?rating_star=5,4,3,2,1&page_number=1&page_size=50&cursor=0` | daftar ulasan (produk, bintang, komentar) | ✓ | BACA-GET |
-| GET | `/api/appeal_center/v1/sc/integration/list`, `/sc/appeal_ticket/list?page=1&page_size=10&appeal_module_id=101` | banding | ✓ | BACA-GET |
+| GET | `/api/appeal_center/v1/sc/integration/list`, `/sc/appeal_ticket/list?page=1&page_size=10&appeal_module_id=101` | banding (modul 101 Star, 102 HAKI/produk, 103 pesanan) | lewat `api()` via IZIN (1.5) ✓ 10-12-2026 | BACA-GET |
 
 ### 2.6 Layanan pembeli
 | Method | Path | Gunanya | Catatan | Kelas |
@@ -215,7 +257,7 @@ Etika: tab milik sendiri (tutup setelah selesai), tab user tidak disentuh, timeo
 |---|---|---|---|---|
 | GET | `/api/pas/v1/wallet/get/` | saldo iklan + biaya hari ini per jenis | ✓ | BACA-GET |
 | GET | `/api/pas/v1/rebate/get_overview/`, `/smart_booster/get/`, `/todo/list_task/`, `/product/get_setup_status/`, `/homepage/get_creation_prompt_card/`, `/shop/check_has_enough_active_item/` | proteksi ROAS, booster, tugas, kelayakan | ✓ | BACA-GET |
-| GET | `/api/pas/v1/topup/get_setting/`, `/topup/get_auto_topup_setting/`, `/topup/auto_escrow/get_eligibility/`, `/topup/auto_escrow/get_setting/` | paket top up, PPN 11%, isi saldo otomatis | baca saja | BACA-GET |
+| GET/POST | `/api/pas/v1/topup/get_setting/`, `/topup/get_auto_topup_setting/`, `/topup/auto_escrow/get_eligibility/`, `/topup/auto_escrow/get_setting/`, `/wallet/list_free_ads_credit/`, `/campaign_day/get_surge_setting/` | paket top up, PPN 11%, isi saldo otomatis, bonus saldo, Campaign Surge | lewat `api()` via IZIN (1.5); top up sendiri = DILARANG | BACA |
 | GET | `/api/pas/v1/transaction_history/get/` | riwayat biaya iklan | format `start_time` belum diketahui [cek] | BACA-GET |
 | GET | `/api/v3/affiliateplatform/config/ams`, `/permission/initial`, `/api/v1/affiliateplatform/commissions/frozen-status` | batas komisi AMS, izin | ✓ | BACA-GET |
 | GET | `/api/supply/lm/sellercenter/account/info`, `/api/supply/creator/promotion/sellerCenter/taskList` | izin live, misi kreator | | BACA-GET |

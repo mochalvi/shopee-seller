@@ -2,7 +2,9 @@
 
 as_of: 10-12-2026 · sumber utama: Edu Penjual `seller.shopee.co.id/edu/article/<id>` (ID & tanggal artikel ditulis per bagian). Semua persen sudah termasuk PPN. Tanda **[cek]** = sekunder/bertentangan/belum terverifikasi.
 
-Kalkulator skill: `scripts/harga.js` · tabel tarif mesin: `data/tarif.json` (dipelihara terpisah; angka di file ini adalah rujukan manusia, `tarif.json` yang dipakai skrip). Bila keduanya beda, percayai artikel edu terbaru lalu perbarui keduanya.
+Kalkulator skill: `scripts/harga.js` · tabel tarif mesin: `data/tarif.json` = **tabel lengkap semua kategori** (admin Non-Mall 15965 ±660 baris, admin Mall ±640, grup GOX baru & lama ±1.100; dibangkitkan dari edu 15965 & 7216, dibaca 10-12-2026). File ini hanya ringkasan manusia; angka per jenis produk **selalu** dari `tarif.json` (`harga.js --kategori "L1 > L2 > L3"` menampilkan baris yang cocok di `tabel`). Bila beda dengan edu terbaru, percayai edu lalu perbarui keduanya.
+
+**Tarif mengikuti tanggal pesanan DIBUAT**, bukan tanggal selesai (GOX & PPh terbukti pada rekonsiliasi 7 pesanan, eksplorasi 10-12-2026) → `harga.js --tanggal`.
 
 ## 1. Ringkasan komponen
 as_of 01-12-2026 · edu 3489
@@ -32,19 +34,21 @@ as_of 16-11-2026 · edu 15965, 7187
 - `*` = admin final 10% sudah 20% lebih rendah dari admin dasar 12,5%.
 - Cara baca tabel edu: sel ber-rowspan; persen tercetak di **baris pertama** sebuah grup dan berlaku untuk baris di bawahnya sampai muncul angka baru.
 
-| Kategori (Non-Mall) | Admin |
-|---|---|
-| Makanan Ringan (biskuit, keripik, kacang); Aksesoris HP; Kaos kaki; Jam tangan; Kelistrikan; sebagian Perlengkapan Rumah (pertukangan, dekorasi, peralatan makan, dapur) | 10,00%* |
-| Permen & cokelat; makanan kaleng; Minuman (kopi, teh, air mineral, minuman bubuk); Hampers; Makanan & Minuman Lainnya; Powerbank/smartwatch; Lampu | 9,50% |
-| Makanan Instan (mi & pasta instan, nasi/bubur instan, siap saji); Roti & Kue; Popok; Sepatu; Tas; Fashion Muslim; Speaker; Detergen/pembersih/tisu | 9,00% |
-| Susu & Olahan (segar, UHT, kental manis, bubuk, yoghurt, krimer, mentega, keju); Pakaian pria & wanita; Perawatan & Kecantikan (seluruh grup); Ibu & Bayi Lainnya | 8,25% |
-| Bahan Pokok (beras, mi kering, biji-bijian); Kebutuhan Memasak (minyak, gula, garam, kecap, bumbu); Bahan Baking; Makanan Segar & Beku; Menu Sarapan; Es Krim; Susu Formula & Makanan Bayi; Laptop/monitor/komponen PC | 6,75% |
-| Telur; Vitamin bayi; Mesin cuci, AC, kipas angin | 6,50% |
-| Handphone & Tablet; peralatan listrik kecil & dapur elektrik; TV; Desktop PC | 5,25% |
-| Logam mulia & perhiasan berharga | 4,25% |
-| Aksesoris interior mobil & motor; Mobil/Sepeda Motor; E-Money | 2,50% |
+Ringkasan (lengkap per jenis: `data/tarif.json` → `admin_kategori`; koreksi eksplorasi 10-12-2026):
 
-Kategori yang tidak tercantum: buka edu 15965 (cari subkategori persis) atau Kalkulator Biaya. Pemetaan beberapa grup panjang (rumah tangga, fashion) confidence sedang [cek].
+| Admin Non-Mall | Contoh |
+|---|---|
+| 10,00%* | Makanan Ringan (biskuit, kue & wafer, keripik); Aksesoris HP umum; Kaos kaki; Kelistrikan; Olahraga & Outdoor; sebagian besar Perlengkapan Rumah (dapur, kamar mandi, dekorasi, peralatan makan, taman); Majalah; Perlengkapan Menggambar |
+| 9,50% | Permen & cokelat; makanan kaleng; Minuman; Hampers; M&M Lainnya; Powerbank/baterai/wearable; Lampu; Hewan Peliharaan; Hobi & Koleksi; Konsol & Video Game; Tiket & Voucher; Obat-obatan; Suku cadang mobil |
+| 9,00% | Makanan Instan; Roti & Kue; Popok; Sepatu; Tas; Jam Tangan; Aksesoris Fashion (non perhiasan berharga); Fashion Bayi & Anak; Audio umum; Alat Tulis; Oli & pelumas kendaraan; Kesehatan umum & suplemen |
+| 8,25% | Susu & Olahan; Pakaian pria & wanita; Fashion Muslim; Perawatan & Kecantikan; Ibu & Bayi umum; Otomotif umum (aksesoris mobil & motor, suku cadang motor) |
+| 6,75% | Bahan Pokok, Kebutuhan Memasak, Bahan Baking, Segar & Beku, Menu Sarapan; **Es Krim**; Susu Formula & Makanan Bayi; Earphone/headset; Keyboard & mouse; aksesoris PC, komponen network |
+| 6,50% | Telur; Vitamin bayi; Peralatan listrik besar & kecil (mesin cuci, AC, kipas), perangkat dapur elektrik, TV; Kamera, lensa, drone |
+| 5,25% | Handphone, Tablet; Laptop, Desktop, Monitor, komponen PC, penyimpanan data, printer; Proyektor |
+| 4,25% | Logam mulia & perhiasan berharga |
+| 2,50% | Unit Mobil & Sepeda Motor saja |
+
+Jebakan pencocokan (eksplorasi 10-12-2026): tabel resmi punya ±50 nama jenis yang sama di kategori berbeda dengan tarif beda ("Minyak" masak 6,75 vs minyak bayi 8,25; "Atasan"/"Kaos" pria GOX F vs wanita E; "Busi" mobil vs motor) → kalkulator mencocokkan **jalur lengkap dari L1**. Jalur L1 saja yang tarifnya campuran (mis. "Makanan & Minuman") sengaja ditolak. Tabel resmi juga cacat (sub HP tercatat di bawah "Gaming & Konsol", motor bocor ke "Perlengkapan Rumah") — sudah diperbaiki di `tarif.json`.
 
 ### Mall
 as_of 01-12-2026 · edu 3489, 15965, 6756 (23-07-2026)
@@ -56,7 +60,10 @@ as_of 01-12-2026 · edu 3489, 15965, 6756 (23-07-2026)
 | Es Krim, Bumbu/Kaldu Instan, Mi & Pasta Instan / Makanan Instan, Tahu | 7,20% |
 | Bahan Baking, Bahan Pokok, Kebutuhan Memasak, Makanan Segar, Telur | 6,20% |
 
-Rentang admin Mall seluruh kategori: 11,70 / 10,45 / 10,20 / 9,95 / 7,70 / 7,20 / 6,20 / 4,70 / 4,20 / 3,20 / 2,50%. Kecantikan Mall 9,95%. **Plus Biaya Pembayaran Mall 1,8%** (maks Rp50.000/kuantitas).
+Rentang admin Mall seluruh kategori: 11,70 / 10,45 / 10,20 / 9,95 / 7,70 / 7,20 / 6,20 / 4,70 / 4,20 / 3,20 / 2,50% (lengkap: `tarif.json` → `mall.admin_kategori`). Kecantikan & pakaian Mall 9,95%; Perlengkapan Rumah 11,70%. **Plus Biaya Pembayaran Mall 1,8%** (maks Rp50.000/kuantitas, semua kategori, edu 6756).
+- Mall **tidak selalu lebih mahal**: Makanan Instan 7,20 vs 9,00; perhiasan non-berharga 7,70 vs 9,00; HP 4,70 & laptop 4,20 vs 5,25; Hewan/Hobi 7,70 vs 9,50 (edu 15965).
+- Tanggal efektif tabel admin Mall tidak dicantumkan edu 15965 [cek]. GOX Mall: tarif & pemetaan grup **lama** s.d. 31-12-2026, baru 1-1-2027 (edu 27684).
+- Bandingkan bersih Non-Mall vs Mall untuk produk yang sama: `harga.js --kategori ... --banding-segmen --harga <Rp> --target <Rp>`.
 
 ## 3. Gratis Ongkir XTRA (GOX)
 as_of 03-12-2026 · edu 27684 (01-12-2026), 7216 (03-12-2026)
@@ -78,17 +85,18 @@ as_of 03-12-2026 · edu 27684 (01-12-2026), 7216 (03-12-2026)
 - Tarif baru berlaku **1-12-2026 untuk Non-Mall** (Non-Star, Star, Star+) dan **1-1-2027 untuk Mall**.
 - Dikenakan ke **semua** pesanan selesai peserta, pakai voucher GOX atau tidak. Edu 3489 masih menulis cap Rp40rb/Rp60rb (teks lama); 27684 & halaman Pengelolaan Program memakai Rp60rb/Rp80rb → pakai yang baru.
 
-| Kategori (grup baru) | Grup |
+| Grup baru (1-12-2026) | Kategori (lengkap: `tarif.json` → `gox.grup_kategori`) |
 |---|---|
-| Seluruh Makanan & Minuman (bahan pokok, kebutuhan memasak, mi instan, susu, makanan ringan, beku, minuman) — lama E | F |
-| Ibu & Bayi (termasuk susu formula, popok); Pakaian wanita; Fashion Muslim; Perawatan & Kecantikan; Kesehatan [cek] | E |
-| Pakaian pria; Furniture, kamar tidur, lampu | F |
-| Sepatu; Kaos kaki/stocking | G |
-| Tas, jam tangan, koper; Mainan bayi; Perawatan rumah (ember, detergen, pelembut, kain pel) | H |
-| Aksesoris HP; Audio; peralatan listrik besar & kecil; TV | D |
-| Logam mulia & perhiasan | C |
-| Kamera; Komponen PC | B |
-| Handphone, Tablet; Laptop, Desktop, Monitor | A |
+| F | Seluruh Makanan & Minuman (lama E); Pakaian pria; **Otomotif** (lama G); Furniture, kamar tidur, lampu; Kelistrikan; buku bacaan & buku tulis; masker, jas hujan |
+| E | Ibu & Bayi (kecuali mainan H); Pakaian wanita; Fashion Muslim; Fashion Bayi & Anak umum; Perawatan & Kecantikan (lama D); Kesehatan (kecuali Kesehatan Seksual D); alat tulis; peralatan makan |
+| G | Sepatu pria & wanita; kaos kaki/stocking |
+| H | Tas, jam tangan, koper; Aksesoris Fashion umum; mainan; Hewan Peliharaan umum; Olahraga & Outdoor umum; Perlengkapan Rumah (pertukangan, kamar mandi, dapur umum, perawatan rumah, taman) |
+| D | Aksesoris HP & wearable; Audio; Gaming; peralatan listrik besar & kecil, TV, dapur elektrik; aksesoris kamera, lensa, drone, kamera keamanan; aksesoris & periferal PC; Kesehatan Seksual; Tiket & Voucher (E-Money tertulis F tapi persen = D [cek]) |
+| C | Logam mulia & perhiasan berharga; **Penyimpanan Data** (SSD/HDD), peralatan kantor; proyektor |
+| B | Kamera; komponen PC; printer & scanner |
+| A | Handphone, Tablet; Laptop, Desktop, Monitor |
+
+Pemetaan grup **lama** (pesanan Non-Mall s.d. 30-11-2026, Mall s.d. 31-12-2026) berbeda per kategori (mis. M&M E, Otomotif G, Kecantikan D) → `tarif.json` → `gox.lama`. Anomali tabel resmi (persen tidak cocok grup: kaos kaki pria, 5 sub Perlengkapan Rumah, E-Money) tercatat di `gox.anomali_tabel_resmi` [cek].
 
 ### Diskon GOX untuk pengguna iklan (Promo Khusus Pengguna Iklan / Hemat Biaya Layanan GOX)
 as_of 11-09-2026 · edu 27370
@@ -170,10 +178,15 @@ as_of 28-10-2026 · edu 28672; Permen UMKM No. 3/2026
 | Hemat Biaya Kirim | Rp170/pesanan [cek, sekunder]; edu 16055 hanya menyebut sebagai biaya lainnya | edu 16055 |
 | Asuransi Pengiriman | per paket [cek tarif] | Kalkulator Biaya |
 
-## 10. Rumus harga
+## 10. Rumus harga & rekonsiliasi
+
+Rekonsiliasi 7 pesanan nyata (eksplorasi 10-12-2026, rincian penghasilan `get_order_income_components`): rumus Σ% × subtotal + Rp1.250 **benar**; ongkir netral (ongkir kurir ditutup penuh potongan ongkir Shopee); penyesuaian 0. Selisih rumus vs nyata hanya 0..−1 rupiah karena **tiap komponen per pesanan dibulatkan terpisah** ke rupiah terdekat (0,5 naik: 6.187,5 → 6.188). `fees.js` menghitung persis begitu (cap × qty di tingkat pesanan), jadi selisih ≤ Rp1. Selisih > Rp3 = ada biaya baru/berubah (PPh muncul/hilang, tarif GOX berubah, Biaya Lainnya) → baca rincian pesanan.
+
+Sumber kebenaran per toko: `fee_rate` admin (field 151) & label grup GOX "Ukuran Biasa (Kategori X)" (field 4101) di rincian penghasilan satu pesanan nyata — lebih kuat dari tabel bila keduanya beda.
+
 
 ```
-Σ%       = admin% + GOX% + PromoXTRA% [+ Live/VideoXTRA%] [+ komisiAMS% × 1,11] [+ PreOrder%]
+Σ%       = admin% [+ pembayaran Mall 1,8%] + GOX% + PromoXTRA% [+ Live/VideoXTRA%] [+ SPayLater XTRA%] [+ PreOrder 3%] [+ PPh 0,5%]
 pembagi  = 1 − Σ%
 harga/pcs = ceil_100( (target_bersih_per_pcs + 1.250 / qty_per_pesanan) / pembagi ) − 1
 bersih/pcs = harga × (1 − Σ%) − 1.250 / qty_per_pesanan
@@ -185,7 +198,13 @@ bersih/pcs = harga × (1 − Σ%) − 1.250 / qty_per_pesanan
 - **Dengan diskon/voucher penjual**: bersih_pesanan = (Σ harga×qty × (1−d_toko) × (1−d_paket) − voucher_penjual) × (1 − Σ%) − 1.250 − ongkir_Promo_Ongkir_Toko − koin. Promo Toko + Paket Diskon **bertumpuk** (edu 16374).
 - Harga minimum aman untuk Nominasi Pintar/kampanye = harga yang bersihnya masih ≥ target setelah semua potongan di atas.
 - ROAS impas (BEP) = harga ÷ (harga × pembagi − 1.250/qty − HPP).
-- PPh 22 0,5% ditambahkan ke Σ% bila toko tidak dikecualikan.
+- PPh 22 0,5% ditambahkan ke Σ% bila toko tidak dikecualikan (transaksi dibuat sejak 2-10-2026).
+- Komisi AMS **bukan** bagian Σ%: komisi = total bayar pembeli setelah voucher Shopee × tarif × (1 − 0,5 × porsi pesanan tidak langsung) × 1,11 (eksplorasi 10-12-2026: 2% × bayar × 1,11 cocok dengan rincian) → `harga.js --ams <%> [--ams-tl <%>]`.
+- "Voucher Toko" yang terlihat pembeli bisa didanai Shopee (escrow tidak berubah, eksplorasi 10-12-2026) → jangan anggap setiap voucher di sisi pembeli sebagai biaya penjual; untuk voucher co-fund pakai `--cofund-porsi`.
+- Pre-Order 3% per kuantitas (sejak 1-1-2026, edu 26517), bebas bila: kategori pengecualian (31 jenis, daftar di `tarif.json` → `program.preorder.bebas_kategori`), produk < 30 hari sejak upload, atau dibeli via Live → `--po [--umur-produk <hari>]`.
+- Diskon tambahan maksimum (`--ruang`) dengan voucher ber-min. belanja tidak monoton: begitu subtotal < min. belanja voucher hilang dan bersih naik lagi → output `segmen` = rentang diskon yang aman (bisa berlubang).
+
+Opsi kalkulator (ringkas): `--kategori "L1 > L2 > L3"` · `--mall` · `--tanggal YYYY-MM-DD` · `--gox [--ukuran khusus | --berat --dim]` · `--promo-xtra | --promo-xtra-plus [--free-trial]` · `--kanal live|video` · `--spaylater 3|6` · `--po` · `--pph22` · `--umk` · `--iklan-gox` · `--banding-segmen`. Lihat `node scripts/harga.js --help`.
 
 ### Contoh 1 — susu UHT 189 ml, min. beli 2 pcs, toko ikut GOX + Promo XTRA
 - Admin Susu & Olahan 8,25% + GOX F biasa 9,5% + Promo XTRA 4,5% = Σ 22,25% → pembagi 0,7775. Target bersih Rp9.000/pcs.
@@ -206,8 +225,12 @@ HP Rp3.000.000 ikut Promo XTRA: 4,5% × 3.000.000 = Rp135.000 → kena cap **Rp6
 | # | Hal | Status |
 |---|---|---|
 | 1 | Cap GOX: edu 3489 (Rp40rb/60rb) vs 27684 & Program Saya (Rp60rb/80rb) | Pakai Rp60rb/80rb |
-| 2 | Basis biaya saat voucher penjual dipakai | Resmi: setelah voucher penjual (3489); verifikasi 1 pesanan nyata [cek] |
-| 3 | Grup GOX kategori Kesehatan/obat (E) | [cek] di edu 7216 |
+| 2 | Basis biaya saat voucher penjual dipakai | Resmi: setelah voucher penjual (3489). Voucher toko yang didanai Shopee tidak mengubah escrow (eksplorasi 10-12-2026); voucher yang benar-benar didanai penjual belum terverifikasi di pesanan nyata [cek] |
+| 3 | Grup GOX kategori Kesehatan/obat | E, kecuali Kesehatan Seksual D, sebagian perawatan mata D/H (edu 7216, 03-12-2026) |
 | 4 | Hemat Biaya Kirim Rp170/pesanan | [cek] sumber sekunder |
 | 5 | Masa bebas biaya penjual baru (50 pesanan/180 hari) | [cek] sumber sekunder |
-| 6 | Persentase admin final selalu cek ulang di Kalkulator Biaya (`/portal/finance/profit-calculator`, butuh verifikasi password pemilik) | – |
+| 6 | Persentase admin final selalu cek ulang di Kalkulator Biaya (`/portal/finance/profit-calculator`, butuh verifikasi password pemilik — skill tidak mengisinya) atau `fee_rate` di rincian pesanan | – |
+| 7 | Tanggal efektif tabel admin Mall (15965 tanpa tanggal) | [cek] |
+| 8 | Tarif GOX pengguna iklan untuk periode tarif lama | tidak tersedia; kalkulator menolak kombinasi itu [cek] |
+| 9 | Contoh resmi Video XTRA 3% × Rp85.000 = Rp2.250 (seharusnya Rp2.550) | salah ketik edu 26718 [cek] |
+| 10 | Nominal Hemat Biaya Kirim & Asuransi Pengiriman | tidak ada di edu; baca field 4104 rincian pesanan [cek] |

@@ -47,6 +47,8 @@ Fokusnya: **menambah penjualan dengan memakai fitur, promo, program, dan subsidi
 | **Pesaing** | Scan per kata kunci: harga per isi (bundel dinormalisasi), persentil harga, jenis toko, posisi listingmu |
 | **Strategi** | Urutan tuas (gratis → subsidi → komisi → berbayar), pohon diagnosa, rencana 72 jam / 7 / 30 / 90 hari, checklist kampanye H-30 s.d. H+7, playbook per kategori |
 | **Ritme kerja** | Jadwal pengingat dan laporan harian, mingguan, bulanan, per kampanye, dengan ambang HIJAU/KUNING/MERAH |
+| **Laporan & aksi berikutnya** | `laporan.js` menjalankan kolektor baca-saja dan menulis laporan harian/mingguan/bulanan; `next-actions.js` mengurutkan aksi (MERAH dulu, lalu kesehatan > stok > margin > gratis > subsidi > komisi > berbayar) |
+| **Operasional & keuangan** | Batas kirim / batal otomatis, retur, ekspor laporan; rekonsiliasi penghasilan vs rumus biaya, pantau artikel tarif Edu Hub, free trial program |
 
 ## Cara kerja & keamanan
 
@@ -88,7 +90,7 @@ shopee-data/
 Cek pemasangan:
 
 ```bash
-node --test .claude/skills/shopee-seller/scripts/test.js
+node --test ".claude/skills/shopee-seller/scripts/tests/*.test.js" .claude/skills/shopee-seller/scripts/test.js
 ```
 
 ## Menyiapkan browser
@@ -143,7 +145,25 @@ Detail: [references/00-onboarding.md](references/00-onboarding.md).
 
 ## Skrip
 
-Jalankan dari folder project. `S=.claude/skills/shopee-seller`.
+Jalankan dari folder project. `S=.claude/skills/shopee-seller`. Setiap skrip mencetak opsi lengkap dengan `--help`. Semua kolektor baca-saja, wajib `--port <p> --shop <shop_id>`, jeda ≥ 3 dtk antar-request, menyaring data pembeli, dan menyimpan ke `shopee-data/<shop_id>/<area>/<tanggal>.json`; hampir semua subperintah menerima `--file <snapshot>` (nilai ulang tanpa browser) dan `--json`.
+
+| Skrip | Untuk | Subperintah |
+|---|---|---|
+| `laporan.js` | Laporan berkala: kolektor ringan + aksi prioritas + agenda | `harian` · `mingguan` · `bulanan` · `agenda` · `--offline` |
+| `next-actions.js` | Mesin aturan offline: snapshot terbaru → aksi berperingkat | `--shop <id> [--maks 5]` |
+| `analisa-toko.js` | Analisa toko (tugas pertama, lalu mingguan) | `--port <p> --shop <id>` · `--dari-snapshot <file>` |
+| `harga.js` | Harga dari target bersih, bersih dari harga, verdict, grosir, ruang diskon, tumpukan promo, ROAS impas, banding segmen | lihat di bawah |
+| `promo-cek.js` | Cek alat promo sebelum dipasang | `voucher` · `paket` · `ongkir` · `free-trial` · `chat-recovery` |
+| `price-ledger.js` | Ledger harga harian per variasi → patokan terendah 7/14/30 hari untuk kampanye | `bangun` · `lihat` · `dampak` |
+| `kampanye.js` | Kampanye & subsidi (nominasi tetap oleh kamu) | `kolektor` · `tenggat` · `guard` · `pola` · `ght` · `nominasi-pintar` · `fs-slots` |
+| `kesehatan.js` | Kesehatan akun, Star/Star+, poin penalti, chat, penilaian | `snapshot` · `star` · `chat` · `rating` · `pulih` |
+| `operasional.js` | Pesanan: batas kirim/batal otomatis, retur, riwayat ekspor | `tenggat-kirim` · `retur` · `ekspor` |
+| `insight.js` | KPI, diagnosis produk, kata kunci, audit alat promo, broadcast, hadiah penilaian, alarm harian | `kpi` · `diagnosis` · `kata-kunci` · `promo-audit` · `broadcast` · `review-prize` · `alarm` |
+| `iklan.js` | Iklan Shopee: snapshot, **preflight top up**, BEP, pengaman ubah, modal, Hemat GOX, mingguan | `snapshot` · `preflight` · `bep` · `ubah` · `modal` · `hemat-gox` · `mingguan` |
+| `affiliate.js` | Hitung komisi Affiliate (AMS), status, konversi, konten Live/Video | `komisi` · `status` · `konversi` · `konten` |
+| `keuangan.js` | Rekonsiliasi penghasilan, pantau artikel tarif, program & free trial | `rekon` · `tarif-sync` · `program` |
+| `pesaing.js` | Scan pesaing per kata kunci | lihat di bawah |
+| `cdp.js`, `lib-kolektor.js`, `lib-analisa.js`, `fees.js` | Pustaka: koneksi + guard baca-saja, kerangka kolektor & satuan API, penilaian analisa, mesin biaya | — |
 
 ### `analisa-toko.js` — analisa toko (tugas pertama dan rutin)
 
@@ -228,12 +248,14 @@ c.main(async () => {
 ### `test.js`
 
 ```bash
-node --test $S/scripts/test.js
+node --test "$S/scripts/tests/*.test.js" $S/scripts/test.js
 ```
+
+Uji offline, hanya data sintetis.
 
 ### Exit code
 
-`0` OK · `1` error · `2` ada temuan/verdict yang perlu perhatian · `3` browser/sesi/captcha · `4` shop_id tidak cocok · `6` endpoint tulis ditolak.
+`0` OK · `1` error · `2` ada temuan/verdict yang perlu perhatian · `3` browser/sesi/captcha · `4` shop_id tidak cocok / port terlarang · `5` rate limit (429) · `6` endpoint tulis ditolak. Pada 3 atau 5, berhenti dan jangan ulangi beruntun.
 
 ## Profil toko & target harga
 
@@ -277,10 +299,12 @@ Biaya dihitung dari harga **setelah** diskon/voucher yang ditanggung penjual. GO
 | [biaya.md](references/biaya.md) | Semua komponen biaya, rumus harga, contoh |
 | [alat-promo.md](references/alat-promo.md) | Alat promo self-serve, aturan tumpuk, jebakan margin |
 | [kampanye-subsidi.md](references/kampanye-subsidi.md) | Kampanye besar, VIP, Co-Fund, Serbu Rabu, Garansi Harga Terbaik, UMK, kalender |
+| [iklan.md](references/iklan.md) | Jenis Iklan Shopee, modal, fase belajar, preflight top up, pengaman ubah |
 | [iklan-affiliate-konten.md](references/iklan-affiliate-konten.md) | Iklan, ROAS impas, affiliate, live & video |
 | [kesehatan-akun.md](references/kesehatan-akun.md) | Star/Star+/Mall, penalti, metrik, banding |
 | [seo-listing.md](references/seo-listing.md) | Ranking pencarian, judul, foto, SSP, Optimasi AI |
 | [operasional.md](references/operasional.md) | Pengemasan, cut-off, pickup, retur, stok |
+| [edit-produk-ui.md](references/edit-produk-ui.md) | Ubah harga/variasi/foto lewat form UI (dengan izin per item) |
 | [strategi.md](references/strategi.md) | Kerangka konsultasi & rencana 72 jam/7/30/90 hari |
 | [kategori.md](references/kategori.md) | Playbook per kategori |
 | [analisa-pesaing.md](references/analisa-pesaing.md) | Metode analisa pesaing |
@@ -297,14 +321,21 @@ shopee-seller/
 ├─ SKILL.md            instruksi utama untuk Claude
 ├─ README.md / README.id.md
 ├─ data/tarif.json     tarif biaya yang dipakai skrip
-├─ references/         basis pengetahuan (15 file)
+├─ references/         basis pengetahuan (17 file)
 └─ scripts/
-   ├─ analisa-toko.js
-   ├─ harga.js
-   ├─ pesaing.js
-   ├─ fees.js          mesin biaya (fungsi murni)
-   ├─ cdp.js           akses browser baca-saja
-   └─ test.js
+   ├─ laporan.js        laporan harian/mingguan/bulanan + agenda
+   ├─ next-actions.js   mesin aturan aksi prioritas (offline)
+   ├─ analisa-toko.js   analisa toko (tugas pertama)
+   ├─ harga.js          kalkulator harga & verdict
+   ├─ promo-cek.js      cek alat promo
+   ├─ price-ledger.js   ledger harga (patokan kampanye)
+   ├─ kampanye.js  kesehatan.js  operasional.js  insight.js
+   ├─ iklan.js  affiliate.js  keuangan.js  pesaing.js
+   ├─ fees.js           mesin biaya (fungsi murni)
+   ├─ cdp.js            akses browser baca-saja
+   ├─ lib-kolektor.js   kerangka kolektor + satuan API
+   ├─ lib-analisa.js    penilaian analisa (fungsi murni)
+   └─ test.js + tests/  uji offline (data sintetis)
 ```
 
 Data runtime (di luar skill):
@@ -313,7 +344,9 @@ Data runtime (di luar skill):
 <project>/shopee-data/<shop_id>/
 ├─ profil.json
 ├─ snapshots/<tanggal>.json
-├─ laporan/analisa-<tanggal>.md
+├─ <area>/<tanggal>.json      kesehatan, chat, rating, kampanye, iklan, affiliate, insight, keuangan, operasional, ...
+├─ ledger/harga.json
+├─ laporan/                   analisa-<tanggal>.md, laporan harian/mingguan/bulanan
 └─ pesaing/<tanggal>.csv
 ```
 
@@ -325,9 +358,9 @@ Saat Shopee mengubah tarif:
 
 1. Buka artikel di [references/sumber.md](references/sumber.md) (ringkasan biaya, admin per kategori, GOX, Promo XTRA).
 2. Ubah `data/tarif.json` (persen, `cap`, `as_of`, `sumber`) dan [references/biaya.md](references/biaya.md).
-3. Jalankan `node --test scripts/test.js` dan sesuaikan test bila angka acuannya berubah.
+3. Jalankan test (lihat `test.js` di atas) dan sesuaikan bila angka acuannya berubah.
 
-Kategori di luar Makanan & Minuman belum dipetakan di `tarif.json`. Isi `admin`/`gox_grup` di profil, atau tambahkan baris `admin_kategori` (pola regex nama kategori Shopee).
+`keuangan.js tarif-sync` memantau artikel tarif dan mengusulkan perubahan; `keuangan.js rekon` membandingkan penghasilan nyata dengan rumus. `tarif.json` memetakan admin semua kategori Shopee lewat jalur kategori lengkap; untuk kategori baru/belum terpetakan, isi `admin`/`gox_grup` di profil atau pakai `--admin`.
 
 ## Banyak toko
 
@@ -344,17 +377,17 @@ Kategori di luar Makanan & Minuman belum dipetakan di `tarif.json`. Isi `admin`/
 | `Sesi habis` / exit 3 | Login ulang di jendela browser itu |
 | `code 60001` / data penjualan kosong | Business Insights belum siap; jalankan setelah ±09:00 WIB |
 | `403 csrf` | Cookie `SPC_CDS` tidak ada (belum login) |
-| `Persen admin tidak diketahui` | Kategori belum dipetakan; isi `admin` dan `gox_grup` di profil |
+| `Persen admin tidak diketahui` | Jalur kategori baru atau salah ketik; pakai jalur lengkap dari Seller Centre, atau isi `admin` dan `gox_grup` di profil |
 | Scan pesaing 0 item | Captcha atau halaman login di shopee.co.id; selesaikan di browser, lalu ulangi |
 
 ## Keterbatasan
 
 - Endpoint Seller Centre internal dan tidak resmi; bisa berubah tanpa pemberitahuan.
 - Isi kemasan di scan pesaing ditebak dari judul (`isi N`, `xN`, `N pcs`), jadi cek manual sebelum memutuskan harga.
-- Biaya kemasan tambahan, ongkir yang ditanggung penjual, dan biaya iklan belum masuk ke verdict harga.
-- Pemetaan admin per kategori baru mencakup Makanan & Minuman.
+- Biaya kemasan tambahan dan ongkir yang ditanggung penjual tidak masuk ke verdict harga (masukkan ke target bersih); biaya iklan dihitung terpisah (`harga.js --roas`, `iklan.js bep`).
+- Data tarif kategori dan aturan program sering berubah; fakta berumur > 30 hari atau bertanda [cek] wajib dicek ulang.
 - Hanya Shopee Indonesia.
 
 ## Kontribusi
 
-Perbaikan tarif, pemetaan kategori baru, endpoint, dan koreksi fakta sangat diterima. Sertakan sumber (URL artikel edu Shopee + tanggal) dan jalankan `node --test scripts/test.js`. **Jangan pernah** menyertakan data toko, cookie, shop_id, atau HPP di commit.
+Perbaikan tarif, pemetaan kategori baru, endpoint, dan koreksi fakta sangat diterima. Sertakan sumber (URL artikel edu Shopee + tanggal) dan jalankan test. **Jangan pernah** menyertakan data toko, cookie, shop_id, atau HPP di commit.

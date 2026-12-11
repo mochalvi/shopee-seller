@@ -1,6 +1,6 @@
 # Kampanye Shopee & Program Bersubsidi
 
-as_of: 2026-12-10 · Sumber: edu Seller Centre (`seller.shopee.co.id/edu/article/<id>`), daftar kampanye SC (read-only), berita nasional untuk tanggal libur.
+as_of: 2026-12-11 · Sumber: edu Seller Centre (`seller.shopee.co.id/edu/article/<id>`), daftar kampanye SC (read-only), berita nasional untuk tanggal libur.
 Tanda: **[cek]** = belum terverifikasi / bertentangan. Kalender & sesi dianggap basi setelah **7 hari** → selalu cek ulang di SC (Pusat Promosi → Promosi Shopee / `portal/marketing/cmt/campaign`).
 
 Verdict default di file ini:
@@ -37,7 +37,7 @@ Kriteria lolos per sesi (edu 7438): stok min., harga sebelum & sesudah diskon da
 | Voucher Toko Puncak / Voucher Nominasi Toko Puncak | ≥50% (cap ≥Rp10rb, kuota ≥500) / EDR ≥99% | – | **TOLAK** |
 | Voucher Gajian / Midnight | Voucher penjual di jam/tanggal tertentu | – | TOLAK sampai dihitung |
 
-EDR = effective discount rate (potongan ÷ min. belanja). Voucher yang sudah dinominasikan umumnya **final / tidak bisa dibatalkan, hanya tambah kuota**.
+EDR = effective discount rate (potongan ÷ min. belanja). Pembatalan voucher **beda per sesi** (koreksi eksplorasi 10-12-2026, S&K sesi): voucher toko 12.12 & 1.1 **boleh dibatalkan** lewat SC; voucher Serbu Rabu & Promo Voucher/Games **tidak**; Co-Fund ikuti kalimat S&K sesinya [cek]. `kampanye.js` membaca kalimat S&K per sesi → tanda `TIDAK BISA DIBATALKAN`. Pasti Diskon "50%": batas mesin `discount_limit` 10–99% harga asli, stok ≥10 (nama ≠ aturan mesin) [cek saat nominasi].
 
 ### 1.2 Pola kampanye
 - **Double date** (1.1, 2.2, … 12.12) adalah puncak; periode kampanye biasanya **mulai tgl 25 bulan sebelumnya** dan berakhir 1–2 hari setelah puncak (12.12: 25 Nov–13 Des; 1.1: 25 Des–2 Jan).
@@ -62,7 +62,8 @@ Aturan turunan:
 1. **Anti-markup**: menaikkan harga lalu diskon = produk ditolak/dihapus, bisa 1–2 poin. Basis 30 hari membuat "naik dulu" justru merusak kelayakan.
 2. **Beku harga H-30**: jangan menaikkan harga SKU yang akan dinominasikan dalam 30 hari.
 3. **Hati-hati penurunan sementara** (FS Toko, Promo Toko dalam) ≤14–30 hari sebelum kampanye: menurunkan patokan terendah → harga kampanye wajib lebih rendah lagi.
-4. Catat setiap perubahan harga dengan tanggal (ledger harga) supaya patokan 7/14/30 hari bisa dihitung sendiri.
+4. Catat setiap perubahan harga dengan tanggal (ledger harga) supaya patokan 7/14/30 hari bisa dihitung sendiri: `node scripts/price-ledger.js bangun --shop <id>` setiap selesai `analisa-toko.js` (server hanya memberi teks "Sesi ini memiliki pengecekan harga", rule `pricing_application__`, eksplorasi 10-12-2026). Ledger < 30 hari → guard memberi **TANYA**, bukan menebak.
+5. Sebelum promo sementara (FS Toko, diskon dalam): `price-ledger.js dampak` → alarm **"promo ini menurunkan patokan kampanye berikutnya"** bila low7/low14/low30/avg30 pada tanggal sesi berikut turun.
 
 ---
 
@@ -204,3 +205,43 @@ Catatan musim: penjualan F&B saat sahur Ramadan 2026 >13× hari biasa (klaim Sho
 - **Pemerintah (PG)**: insentif 50% admin UMK.
 - **Berbayar (B/P)**: GOX, Promo XTRA/XTRA+, Live/Video XTRA, Paket Kampanye, Paket Promosi, iklan, komisi AMS.
 - Evaluasi ROI tiap kampanye (edu 17716): anggaran promosi wajar **5–10% dari penjualan kotor**; rata-rata konversi ±2%, toko top ≥10%. ROI negatif 2 kampanye berturut → kurangi kedalaman diskon, geser ke Co-Fund/VIP.
+
+---
+
+## 9. Data kampanye dari API & skrip `kampanye.js` (eksplorasi 10-12-2026, uji baca-saja 11-12-2026)
+
+Semua baca-saja. Nominasi, konfirmasi rekomendasi, toggle Nominasi Pintar, S&K = **aksi user di UI**. Path ber-kata `nominat`/`toggle` ditolak guard `api()` → dibaca lewat rekaman halaman (`openPage` capture), tidak diakali.
+Satuan `/api/mkt/*` & `/api/marketing/*`: uang Rp ×100.000, persen co-fund ×100.000, `*_x100` ×100, waktu detik UTC (+7 = WIB), `4102416000` = tanpa batas.
+
+### 9.1 Kode status & aksi
+| Objek · field | Nilai |
+|---|---|
+| Tab daftar `view_flag` | 1 Promo Tersedia · 2 Nominasi · 3 Menunggu Konfirmasi · 4 Diundang (5 = error). **Kartu Nominasi Pintar ikut dihitung di tiap tab** → `undangan_nyata` = kartu tanpa `is_easy_nomination_campaign` |
+| Kartu `status` / `campaign_action` | 11 berjalan · 10 akan datang · 0 permanen / 2 bisa daftar · 3 lihat/kelola |
+| Kartu `campaign_tier.id` | 100 Big Campaign · 200 Slot Terbatas · 300 Trafik Tinggi · 400 Subsidi Shopee · 500 Campaign |
+| Sesi `session_type` | 2 produk · 1 voucher |
+| Sesi `status` | 1 belum tayang · 2 sedang tayang |
+| Sesi `actions` | **2 nominasi masih bisa · 1 hanya lihat** (lebih andal dari jam lokal) |
+| Sesi `absorbed_by` | 1 ditanggung penjual · 2 co-fund · 0/kosong = penjual (VIP: `project_code BMCWSELLERPAIDREBATE`) |
+| `seller_opt_out` | 0 = keluar hanya lewat CS (VIP) |
+| `charge_type`/`paid_slot_setting` ≠ 0 | slot berbayar (Paket Kampanye) → TOLAK sampai ROI dihitung |
+| GHT `bid_status` | 0 belum ikut · 20 ditarik · 30 menang; `unchecked_nominated_expire_hour` 168 |
+| Nominasi Pintar `sign_contract_type` | 2 = kontrak disetujui; `toggle` 1 aktif |
+
+### 9.2 Field penting (dinormalisasi di snapshot `shopee-data/<shop>/kampanye/<tgl>.json`)
+`nom_buka/nom_tutup` (= `nomination_start/end_time`), `rev_tutup` (`reverse_nomination_end_time`, jendela Menunggu Konfirmasi), `cutoff` (`voucher_session_exclusive_info.seller_confirm_cutoff_time`), `tayang_mulai/akhir`, `statistik` (`pending_seller_count`, `recommended_count`), `co_fund` (`shopee_pct`, `seller_pct`, `min_budget`, `skema[]` pct/maks/min. belanja — satuan `discount_percentage` [cek]), `aturan` dari `rule_set_kv_display_info` (`item_promo_stock`, `discount_limit` original_price×X%, `shop_rating`, `shop_penalty`, `l30d_average_daily_order`, `pricing_application__`, `shop_on_vacation`; voucher: `usage_quantity`, `min_spend_amount`, `usage_start/end_time`), `teks` dari S&K (wajib Promo XTRA, patokan, selisih %, stok min, bisa batal, tanggal nominasi teks), `konflik`.
+**Teks S&K sering bertentangan dengan field API** (contoh 12.12 2026: teks "nominasi 2–12 Nov", API buka s.d. 12-12) → ikuti API, tampilkan konflik.
+
+### 9.3 Aturan skrip
+| Subperintah | Aturan (sumber) |
+|---|---|
+| `kolektor` | count + daftar `view_flag` 1–4 + `get_session_list` per Big Campaign + detail ≤12 sesi terbuka yang tutup ≤14 hari (±26 request, jeda ≥3 dtk) |
+| `tenggat` (L3) | batas efektif = min(`nom_tutup`, `rev_tutup` bila ada rekomendasi, `cutoff`); **Co-Fund −1 hari** (proses H-1); hanya `actions==2 && is_eligible`; **MERAH ≤24 jam, KUNING ≤72 jam**, INFO ≤horizon, LEWAT = batas aman terlewati walau nominasi masih buka (aksi "terlambat: jangan daftar"); tandai sesi baru, sudah tayang, rekomendasi Shopee, tidak bisa dibatalkan, konflik. Exit 2 bila ada MERAH |
+| `guard` (L4) | TOLAK: nominasi tutup, Co-Fund lewat batas aman H-1, toko tidak layak, wajib Promo XTRA tapi toko tidak ikut, slot berbayar, stok < max(stok mesin, stok teks), harga usulan > harga maks, bersih < target. Harga maks = min(patokan ledger × (1 − selisih%) − 1, harga × (1 − diskon_min%)); selisih % dibaca dari dua urutan kalimat ("5% di bawah rata-rata" dan "lebih rendah minimum 50% dari rata-rata", S&K Cuci Gudang/Serbu Rabu, eksplorasi 11-12-2026); bila kalimat patokan memuat % tapi tak terbaca → TANYA; patokan dari teks, bila hanya "ada cek harga" → terendah 30 hari (konservatif) [cek]. Subsidi hanya bila `absorbed_by==2` (porsi penjual = `seller_pct`). Voucher: kasus terburuk = min dari (a) keranjang SKU ini saja ≥ min. belanja dan (b) SKU qty minimum + produk lain memenuhi min. belanja (voucher berlaku, batas maks pro-rata subtotal/min. belanja), biaya = diskon × porsi penjual, cek `min_budget`. **Pasti Diskon / Ingatkan Diskon / voucher non-co-fund (EDR, Puncak, Gajian) default TOLAK** (sesi produk diklasifikasi dari `session_name`; `mechanic_label` hanya dipercaya untuk "Pasti Diskon" karena label "Ingatkan Diskon" terpasang di semua sesi produk 1.1, eksplorasi 10-12-2026) walau lolos hitungan; `--berisiko` hanya bila user setuju. Voucher tak bisa dibatalkan yang lolos → TANYA. TANYA: ledger < jendela patokan, target kosong. Tanda: tidak bisa batal, keluar lewat CS, stok promo tak boleh dikurangi setelah disetujui, alarm patokan sesi berikut ≤30 hari |
+| `pola` (C11) | `get_ended_session_list` (≤40 sesi/kampanye) → kelompok nama sesi; ≥3 sesi & ≥80% hari sama = mingguan; tanggal yang muncul di ≥2 bulan = bulanan; prediksi + perkiraan tutup nominasi (median jeda tutup→tayang). **Prediksi, bukan jadwal resmi** |
+| `ght` (C12) | `get_item_match_list` (Rekomendasi) + `get_item_ongoing_list` (Dinominasikan): bersih di harga kini & `must_win_floor_price`; PERINGATAN bila menang tapi bersih < target atau must-win turun >10% sejak snapshot lalu (must-win berubah harian, bisa −48%/hari); TOLAK bila bersih di must-win < target atau stok ≤ `suggested_stock` |
+| `nominasi-pintar` (C13) | rekam halaman `cmt/easy-nomination`: `p0_floor_price`, `p0_hard_check_price`; **RUGI** bila bersih di hard-check < target (user menonaktifkan baris), **PERIKSA** bila bersih di floor < target (isi Harga Promo Terbaik ≥ harga minimum). Halaman memuat 10 baris pertama; sisanya dicek di UI |
+| `fs-slots` (C8) | `get_time_slot_id` (≤7 hari; sesi berubah per hari & kampanye), `check_shops` (syarat toko, maks item/sesi), `get_item_criteria` + `pair_ids` (kriteria per kategori, **jangan hardcode**): harga maks = min(harga × (1 − diskon min%), low7 − 1 bila `need_lowest_price`); IKUT bila bersih ≥ target; alarm patokan untuk sesi kampanye berikut. `--saran` memanggil `get_isfs_price_suggestion` (butuh model_id asli; satuan [cek]) |
+
+Fakta sesi (eksplorasi 10-12-2026): jam tutup khas 23:59, **14:00 hari puncak**, 21:00 pembukaan; setelah disetujui (Big Campaign) harga promo boleh naik/turun tetapi **stok promo tidak boleh dikurangi**; voucher kampanye wajib maks. diskon, ≤20 voucher/penjual (12.12); Co-Fund min. anggaran Rp250rb/sesi, 3 slot, voucher wajib berlaku penuh sesi & tampil di semua halaman; FS Toko: sesi hari biasa 00–12/12–18/18–24, Rabu 5 sesi, tanggal kembar 6 sesi 10 menit pertama, kriteria kategori tertentu diskon 5–99% & harga < terendah 7 hari, lainnya 1–99%, stok 1–350, maks 50 produk/sesi.
+

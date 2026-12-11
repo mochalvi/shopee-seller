@@ -1,101 +1,22 @@
-# Iklan Shopee, Iklan Eksternal, Affiliate (AMS), Live & Video
+# Iklan Eksternal, Affiliate (AMS), Live & Video (+ ringkasan iklan)
 
-as_of: 2026-12-10 · Sumber: edu Seller Centre (`seller.shopee.co.id/edu/article/<id>`), Iklanku (`iklan.shopee.co.id/learn/faq/<a>/<b>`), halaman SC read-only.
+as_of: 2026-12-11 · Sumber: edu Seller Centre (`seller.shopee.co.id/edu/article/<id>`), halaman & API Seller Centre baca-saja ("eksplorasi 10-12-2026", uji live `affiliate.js status` 11-12-2026).
 Tanda: **[cek]** = belum terverifikasi / bertentangan. Tarif & syarat dianggap basi setelah 30 hari.
 
-Prinsip: iklan & komisi adalah tuas **terakhir** (urutan tuas di `strategi.md` §1). Semua top up, isi koin, dan pembayaran dilakukan **user sendiri**; alokasi modal iklan disajikan sebagai simulasi, bukan nasihat keuangan.
+Prinsip: iklan & komisi adalah tuas **terakhir** (urutan tuas di `strategi.md` §1). Semua top up, pengaturan komisi, pembayaran tagihan, dan pendaftaran program dilakukan **user sendiri** di UI; skrip hanya membaca dan menghitung.
 
 ---
 
-## 1. Iklan Shopee (edu 17268, 21-08-2026; FAQ edu 16276, 05-08-2026)
-
-| Jenis | Penempatan | Model biaya | Syarat / modal min |
-|---|---|---|---|
-| Iklan Produk **GMV Max ROAS** | Pencarian, rekomendasi, "Kamu Mungkin Juga Suka", Shopee Games | CPM (edu 17268) vs CPC (panduan SC) [cek] | 1 kampanye = 1 produk; Grup Iklan 2–30 produk (web) / 10 (app); pilih 1 dari 3 target ROAS rekomendasi atau manual |
-| Iklan Produk **GMV Max Auto** | Sama | Sama | Sistem atur ROAS; proyeksi ROAS 7 hari; cocok produk baru lalu pindah ke ROAS |
-| Iklan Produk Otomatis (Shop GMV Max) | Semua produk toko | Sama | Satu kampanye untuk toko; terhubung Isi Saldo Otomatis dari Penghasilan |
-| Iklan Produk Baru | Trafik eksklusif produk ≤30 hari | Sama | 2 tahap (pesanan pertama → optimasi) |
-| Iklan manual kata kunci | – | CPC | Status di Indonesia 2026 tidak jelas [cek di UI] |
-| Iklan Toko / Toko+ | Baris teratas pencarian (toko + voucher + 3–4 produk) | **CPC**, bid Rp300–5.000 | ≥4 produk aktif & >40 pesanan dinilai; pencocokan Luas/Spesifik; metrik Share of Voice |
-| Iklan Live | Beranda Live, Temukan, Untuk Anda, geser-kanan; hanya saat live | CPM | Modal harian min: Live GMV Max ROAS Rp60rb, Auto Rp40rb, "Tingkatkan Penonton" Rp25rb |
-| Iklan Banner / Brand Max | Halaman utama, pencarian | CPM | Hanya Shopee Mall terpilih; Banner Pencarian min Rp195rb/hari, ≥2 hari |
-
-- Tidak boleh diiklankan: produk hadiah/not for sale, **susu formula**, kesehatan seksual, obat resep.
-- 1 iklan GMV Max per produk; mengaktifkan GMV Max menjeda iklan lain di produk yang sama.
-- Atribusi GMV Max: **klik 7 hari + tayang 1 hari** (perubahan ±Mei 2026, sumber sekunder [cek]).
-- Budget minimum Rp100rb/hari per 1-12-2026: sumber sekunder [cek].
-- Rumus resmi (edu 17525, 14-07-2026): ROAS = Omzet ÷ Biaya; ACOS = Biaya ÷ Omzet; CTR = Klik ÷ Dilihat. Tujuan → metrik: visibilitas (impresi, CTR), penjualan agresif (GMV, terjual), efisien (ROAS, ACOS).
-
-### 1.1 Fase belajar & cara mengubah
-- **7 hari pertama: jangan ubah apa pun.** Setelah itu maks **1 perubahan/hari**, bertahap **≤20%**.
-- Target ROAS **≤1,25× rekomendasi** Shopee; lebih tinggi → iklan nyaris tidak tayang.
-- ROAS turun → turunkan modal atau naikkan target ROAS. Trafik turun → turunkan target ROAS atau naikkan modal. Setting sudah benar tapi tetap buruk → periksa foto, harga, ulasan, permintaan.
-- GMV Max Auto cenderung boros di 7 hari pertama → pasang batas modal harian bila dana terbatas.
+## 1. Iklan Shopee (PAS) → lihat `iklan.md`
+Detail iklan (jenis & modal minimum, satuan API PAS, bid, fase belajar & aturan ubah, Proteksi ROAS, fitur penambah belanja, preflight top up, laporan) ada di **`iklan.md`** beserta skrip `scripts/iklan.js` (snapshot, preflight, bep, ubah, modal, hemat-gox, mingguan). Ringkas:
+- 7 hari pertama jangan ubah; setelah itu ≤1 perubahan/hari, ≤20% (`iklan.md` §6).
+- Saldo iklan prabayar + PPN 11%, tidak bisa refund; **top up bisa menghidupkan kampanye lama yang masih "Berjalan"** → wajib `iklan.js preflight` dulu (`iklan.md` §10).
 
 ### 1.2 Saldo iklan
-- Prabayar; **PPN 11%** (beli Rp100rb bayar Rp111rb); **tidak bisa refund**. Paket Rp25rb–50 jt; custom min Rp25rb.
-- Urutan potong: paling dekat kedaluwarsa → paling awal → Bonus Saldo Umum → Bonus Saldo 1:1 → saldo berbayar. **Bonus Saldo 1:1 hanya terpakai bila saldo berbayar cukup.**
-- **Isi Saldo Otomatis dari Penghasilan** (FAQ 570/2191): potong % tetap (min 1%) dari tiap pesanan selesai; **tidak kembali walau retur**; tercatat "Ads Escrow Top Up Fee"; selama aktif bersama Solusi Iklan Otomatis, bidding terkunci di GMV Max ROAS.
-- Isi Saldo Otomatis (ambang): top up otomatis maks 1×/hari saat saldo di bawah ambang.
-- Faktur pajak iklan otomatis bagi yang terdaftar Faktur Pajak Penjual (mulai Agu 2026). PPh 23: Shopee punya SKB [cek periode].
+Urutan potong saldo, Bonus Saldo 1:1, Isi Saldo Otomatis (ambang & dari Penghasilan): `iklan.md` §3.
 
-### 1.3 Fitur yang MENAMBAH belanja otomatis (default: nonaktif sampai ROAS ≥ BEP)
-| Fitur | Efek |
-|---|---|
-| Mode Modal Dinamis | Modal harian dinaikkan otomatis saat trafik tinggi |
-| Auto Budget Increase | +Rp20rb, s.d. 3×/hari |
-| Campaign Surge (Smart Booster) | Saat campaign day: target ROAS diturunkan, modal +20% s.d. **5×/hari**, bid dioptimasi |
-| Optimasi pada Periode Promo | Bidding, modal, target ROAS diatur otomatis saat 11.11/12.12 |
-| Akselerasi Performa (Rapid Boost) | Trafik tambahan di fase belajar; Proteksi ROAS turun ke ×0,7 |
-
-### 1.4 Subsidi yang terikat iklan
-- **Proteksi ROAS** (FAQ 559/2063): untuk GMV Max ROAS / Iklan Produk Otomatis (+ Isi Saldo Otomatis dari Penghasilan + Solusi Iklan Otomatis). Mingguan Senin–Minggu. Kompensasi = **Biaya − Penjualan iklan ÷ (target ROAS saat klik × 80%)** (×70% bila Akselerasi/Optimasi Periode Promo aktif). Dibayar **Saldo 1:1**, paling cepat Senin berikutnya, kedaluwarsa **180 hari**. Ambang ≥25 konversi/minggu & ROAS <80% target: sekunder [cek]. Artinya: rugi iklan tertahan di sekitar ROAS = 0,8 × target, tapi pengembalian berupa saldo, bukan uang.
-- **Voucher Spesial Toko** (Smart Booster): voucher **disubsidi Shopee 100%**, hanya penjual terpilih, **hanya berjalan saat ada iklan aktif & saldo**.
-- Program Iklan / misi → bonus saldo/voucher saldo iklan (`portal/marketing/pas/rewards`).
-
-### 1.5 PENGAMAN WAJIB sebelum top up
-**Mengisi saldo bisa langsung menghidupkan kembali kampanye lama yang masih berstatus "Berjalan/ongoing"** (termasuk iklan produk yang sudah tidak menguntungkan, modal tak terbatas, atau fitur penambah belanja).
-Checklist preflight (urut):
-1. Daftar **semua** kampanye berstatus berjalan/terjadwal (Iklan Produk, Grup, Otomatis, Toko, Live), termasuk yang "dijeda karena saldo habis".
-2. Per kampanye: produk, target ROAS vs ROAS_BEP SKU, modal harian, periode, fitur §1.3 aktif/tidak.
-3. Kampanye dengan target < BEP, modal tak terbatas, atau SKU terlarang/margin tipis → user mematikan/mengubah dulu.
-4. Cek Isi Saldo Otomatis (ambang & dari Penghasilan) — jangan sampai top up berulang tanpa disadari.
-5. User menyetujui per kampanye, baru top up (oleh user). Nominal top up = rencana belanja ≥7 hari fase belajar × modal harian, bukan lebih.
-
----
-
-## 2. Rumus keputusan iklan
-
-```
-margin_sebelum_iklan% = (harga × pembagi − 1.250/qty − HPP) / harga
-ROAS_BEP              = 1 / margin_sebelum_iklan%
-ROAS_BEP_efektif      = 1,11 / margin_sebelum_iklan%   ← bila biaya di dashboard belum termasuk PPN 11% [cek]; pakai ini sebagai default aman
-target_ROAS_min       = ROAS_BEP_efektif / (1 − porsi_laba_yang_disisakan)
-```
-Contoh (angka bulat, pembagi 0,78, qty 1):
-| Produk | Harga | HPP | Margin sebelum iklan | ROAS_BEP | Efektif (+PPN) |
-|---|---|---|---|---|---|
-| Sembako Rp20.000 | 20.000 | 13.000 | (15.600 − 1.250 − 13.000) / 20.000 = 6,75% | 14,8 | 16,4 |
-| Fashion Rp100.000 | 100.000 | 45.000 | (78.000 − 1.250 − 45.000) / 100.000 = 31,75% | 3,15 | 3,5 |
-
-Pelajaran: kategori margin tipis butuh ROAS sangat tinggi; target rekomendasi Shopee (sering 5–10) bisa **rugi**. Iklan pada SKU seperti ini hanya masuk akal sebagai produk penarik trafik terbatas atau sebagai kunci subsidi.
-
-### 2.1 Promo Khusus Pengguna Iklan / Hemat Biaya Layanan GOX (edu 27370, 11-09-2026)
-- Bila **Biaya Iklan Bersih ≥4% penjualan 30 hari** (mulai 1-12-2026 non-Mall, 1-1-2027 Mall; sebelumnya 3%), tarif GOX turun. ≥0,5% saja bila ≥50% penjualan dari HP/tablet/laptop/desktop/monitor/logam mulia/perhiasan.
-- Biaya Iklan Bersih = biaya iklan (CPC+CPM) − bonus saldo − bonus Proteksi ROAS. "Ads Take Rate" terlihat di beranda SC / halaman Iklan.
-
-| Grup GOX | Biasa normal → iklan | Khusus normal → iklan |
-|---|---|---|
-| A | 1,5 → 1,0 | 3,5 → 3,0 |
-| B | 5,0 → 4,5 | 7,0 → 6,5 |
-| C | 6,5 → 5,0 | 8,5 → 7,0 |
-| D | 8,5 → 7,0 | 10,5 → 9,0 |
-| E | 9,0 → 7,5 | 11,0 → 9,5 |
-| F | 9,5 → 8,0 | 11,5 → 10,0 |
-| G | 10,5 → 8,5 | 12,5 → 10,5 |
-| H | 11,0 → 9,0 | 13,0 → 11,0 |
-
-- Hitungan bersih: belanja iklan 4% − hemat GOX 1,5 poin ≈ **biaya netto 2,5% dari omzet** (grup G/H: 2,0%). Layak hanya bila iklan itu sendiri menghasilkan ROAS ≥ BEP; maka potongan GOX jadi bonus. Kebutuhan belanja = 4% × penjualan 30 hari.
+## 2. Rumus keputusan iklan → `iklan.md` §5 dan §9
+`ROAS_BEP = 1 / margin_sebelum_iklan`, `ROAS_BEP_efektif = 1,11 / margin` (`iklan.js bep`). Program Hemat Biaya Layanan GOX (biaya iklan bersih ≥4% penjualan 30 hari, edu 27370): `iklan.md` §9 (`iklan.js hemat-gox`).
 
 ---
 
@@ -111,39 +32,87 @@ Akses: Pusat Promosi → Iklan Eksternal Shopee. Saldo terpisah, PPN 11%. **Memb
 
 Insentif CPAS/Google hanya undangan (umumnya Mall). Untuk toko kecil/margin tipis: 14 hari × Rp144rb–615rb = Rp2–8,6 jt → **prioritas rendah / Skip**.
 
+
 ---
 
-## 4. Affiliate Marketing Solution / AMS (edu 11241, 24-09-2026)
-Akses: `portal/web-seller-affiliate`. Semua penjual (tidak libur); tidak untuk produk digital & obat bebas.
+## 4. Affiliate Marketing Solution / AMS
+Akses: `seller.shopee.co.id/portal/web-seller-affiliate/<slug>` (Beranda `homepage`, KomisiXTRA Produk `open_campaign`, KomisiXTRA Khusus `target_campaign`, Promo MCN `mcn_campaign`, Sampel `free_sample`, Metrik `dashboard`, Laporan Konversi `conversion_report`, Validasi Tagihan `validation_bill`). Semua penjual (Non-Star/Star/Star+/Mall); tidak untuk produk digital & obat bebas (edu 11241, 24-09-2026).
 
-| Aspek | Aturan |
-|---|---|
-| Komisi XTRA Produk (open) | Berlaku ke semua affiliate, untuk semua/beberapa produk; toggle "Otomatis Tambahkan Produk Baru" |
-| Komisi XTRA Khusus (targeted) | Affiliate tertentu; ≤1.000 produk & ≤200 affiliate per pengaturan; **wajib > Komisi Produk**; bisa + Promo Livestream Affiliate & sampel |
-| Rekomendasi Shopee | FMCG/kebutuhan harian 8–10% · fashion 8–10% · lifestyle 6–8% · elektronik 2–4% (aksesoris 4–6%) |
-| Batas | Cap komisi 80%, peringatan >30% (config SC) |
-| Pesanan langsung / tidak langsung | 100% komisi / **50%** komisi (beli produk lain di toko setelah klik). Atribusi **7 hari** sejak klik; klik link non-affiliate memutus |
-| Dasar komisi | Total bayar pembeli **setelah voucher** (penjual/Shopee), + **PPN 11% atas komisi**. Contoh resmi: Rp50.000 − voucher Rp5.000, komisi 10% → Rp4.500 + PPN Rp495 = Rp4.995 |
-| Beberapa komisi aktif | Dipakai yang **tertinggi** |
-| Validasi | Hanya pesanan sah; ±36 jam setelah selesai; refund komisi retur ≤60 hari kerja |
-| **Menghapus/menghentikan komisi** | **Tetap berlaku 7 hari** setelahnya |
-| Menurunkan komisi | Efektif 00.00 besok; affiliate dapat **Proteksi Komisi 7 hari** (tarif lama). Periode tidak bisa dipersingkat |
-| Penagihan | Dari pelepasan dana → Saldo Penjual (dicoba s.d. H+7) → link bayar tgl 18 bulan berikutnya; **tidak bayar → Saldo Penjual dibekukan** |
-| Subsidi Shopee | Pada kampanye tertentu Shopee ikut menanggung komisi (`shopee_subsidy`) [cek mekanisme] |
+### 4.0 Skrip `scripts/affiliate.js`
+| Subperintah | Browser? | Isi | Exit 2 bila |
+|---|---|---|---|
+| `komisi --harga --tarif [--tl] [--hpp\|--target] [--mcn] [--rek-min]` + opsi biaya `harga.js` | tidak | komisi/pcs (+PPN), bersih sebelum/sesudah, **tarif maks** (impas terhadap HPP/target), **harga agar bersih tetap** (…99), kelayakan Promo MCN | tarif > tarif maks / > 80%, atau peringatan (di bawah rekomendasi kategori, >30%) |
+| `status --port --shop [--tarif-maks]` | ya (baca-saja) | → `shopee-data/<shop>/affiliate/<tgl>.json`: batas tarif, izin, rekomendasi tarif kategori toko, produk berkomisi per status/tarif, **Terminating + tanggal berakhir**, KomisiXTRA Khusus, sampel, AMS Max, tagihan, kinerja 30 hari (D-1), Promo MCN di kategori toko | ada peringatan (tarif < rekomendasi, tagihan menunggak, status komisi tidak normal) |
+| `konversi --port --shop [--hari 30] [--sampai]` | ya | → `affiliate-konversi/`: pesanan, penjualan, komisi, PPN, total dipotong, % langsung vs tidak langsung, sumber eksternal, pembeli baru/lama, ROI, **tarif efektif riil** = dipotong ÷ penjualan. **Tanpa** nama/username/ID affiliate & order_sn (whitelist field) | – |
+| `konten --port --shop [--dim 30d]` | ya | → `konten/`: izin live, Live & Video (penonton, efektif, completion, GMV toko vs via kreator lain, funnel), Promo Livestream Affiliate aktif/maks; saran | – |
+Semua subperintah kolektor bisa `--file <snapshot.json>` (ringkas ulang tanpa browser) dan `--json`.
 
-Fitur: Affiliate Marketplace, Leaderboard, Kelola Affiliate, Partner MCN & Promo MCN (daftarkan produk + komisi, tunggu MCN setuju), Sampel Gratis / Sampel Dana Kembali (persetujuan hanya di SC web; biaya = HPP + ongkir), Chat Affiliate, Voucher Khusus Streamer/Kreator, Iklan Affiliate Meta, laporan Konversi & Validasi Tagihan.
-Yang laku di AMS: rating/ulasan baik, riwayat jual, stok konsisten. Produk baru: komisi ≥ benchmark + sampel.
+### 4.1 Aturan & batas
+| Aspek | Aturan | Sumber |
+|---|---|---|
+| KomisiXTRA Produk (open) | Untuk semua affiliate, semua/beberapa produk; toggle "Otomatis Tambahkan Produk Baru" dengan tarif default | edu 11241; UI `open_campaign` |
+| KomisiXTRA Khusus (targeted) | Affiliate tertentu; ≤1.000 produk & ≤200 affiliate per pengaturan; **wajib > komisi produk**; bisa + Promo Livestream Affiliate & sampel | edu 11241; `config/ams` |
+| Batas tarif | Maks **80%**, peringatan di atas **30%**; Promo MCN maks 80% | `config/ams`, eksplorasi 10-12-2026 |
+| Komisi level toko | Minimum **0,5%** | `GetShopCampaignMinCommissionRate` (`500`), eksplorasi 10-12-2026 |
+| Rekomendasi tarif | Per kategori dari API (`GetRcmdCommissionRateByCategory` min–maks; contoh Makanan & Minuman ±4,3–9,3%). Patokan umum edu: FMCG/kebutuhan harian 8–10% · fashion 8–10% · lifestyle 6–8% · elektronik 2–4% (aksesoris 4–6%) | eksplorasi 10-12-2026; edu 11241 |
+| Pesanan langsung / tidak langsung | 100% / **50%** tarif (beli produk lain di toko setelah klik), tanpa batas pesanan (`orderCap 0`). Atribusi **7 hari** sejak klik; klik link non-affiliate memutus | `QueryAmsOrderBillingRateForSellerWithCache` `billingRate 50000`, eksplorasi 10-12-2026 & uji live 11-12-2026; edu 11241 |
+| Dasar komisi | Total bayar pembeli **setelah voucher** (penjual/Shopee), tanpa ongkir; + **PPN 11% atas komisi**, dibulatkan ke rupiah | edu 11241; laporan konversi 10/10 pesanan cocok (eksplorasi 10-12-2026) |
+| Beberapa komisi aktif | Dipakai yang **tertinggi** | edu 11241 |
+| Cara potong | Per pesanan dari **pelepasan dana** ±7–10 menit setelah pesanan selesai; sisanya tagihan bulanan (Validasi Tagihan) dari **Saldo AMS**/Saldo Penjual (dicoba s.d. H+7) → link bayar tgl 18 bulan berikutnya; **tidak bayar → Saldo Penjual dibekukan**. `have_than_seven_day_svs` = tagihan > 7 hari belum dibayar | laporan konversi (`ams_deduction_method 2`), `validation/payment_info`, edu 11241 |
+| Validasi | Hanya pesanan sah (`fraud_status 1`); ±36 jam setelah selesai; refund komisi retur ≤60 hari kerja; bulan validasi ±1–2 bulan setelah pesanan | edu 11241; laporan konversi |
+| **Menghapus/menghentikan komisi** | Tetap berlaku **7 hari penuh**: status `Terminating`, berhenti 00:00 WIB hari ke-8 (`pendingTerminatedTime`) | eksplorasi 10-12-2026, uji live 11-12-2026 |
+| Menurunkan komisi | Efektif 00.00 besok; affiliate dapat **Proteksi Komisi 7 hari** (tarif lama, `commissionProtectionList`) | edu 11241; GQL `GetOpenCampaignProducts` |
+| Upload massal | ≤10 MB, ≤10.000 produk/file, ≤10 tugas berjalan | `GetOpenCampaignMassUploadConfig` |
+| Sampel Gratis | Affiliate wajib posting ≤**7 hari** setelah terima; biaya = HPP + ongkir; persetujuan hanya di web | `GetFreeSampleConfig` |
+| Sampel Dana Kembali | Jendela **60 hari**, target pesanan 1–30 (default 6); dana kembali bila target tercapai | `GetFreeSampleConfig` |
+| Promo MCN | Daftarkan produk + komisi ≥ tarif minimum promo (umumnya **10–20%**), MCN menyetujui | `GetMCNCampaignList` `totalCommissionRate` (×1.000), eksplorasi 10-12-2026 |
+| AMS Max | Komisi dikelola otomatis Shopee; perlu izin (`hasAmsMaxPermission`) | `permission/initial` [cek arti `status`] |
+| Data dashboard | D-1 (`latest_report_date`); leaderboard mingguan | eksplorasi 10-12-2026 |
+| Subsidi Shopee | Pada kampanye tertentu Shopee ikut menanggung komisi (`shopee_subsidy`) | [cek mekanisme] |
 
-Rumus:
+### 4.2 Rumus (terbukti dari laporan konversi, eksplorasi 10-12-2026)
 ```
-pembagi_affiliate = pembagi − komisi% × 1,11
-komisi_maks%      = margin_sebelum_iklan% / 1,11      (komisi impas)
+faktor          = 1 − 0,5 × porsi_tidak_langsung        (porsi 0..1; semua tidak langsung → 0,5)
+komisi_rp/pcs   = harga_bayar × tarif × faktor × 1,11   (harga_bayar = setelah diskon & voucher, tanpa ongkir)
+tarif_maks      = (bersih_tanpa_komisi − HPP) ÷ (harga_bayar × 1,11 × faktor)     ← impas; pakai target bila ingin laba tersisa
+harga_tetap     = harga …99 terendah dengan bersih(harga, komisi) ≥ bersih tanpa komisi
+Promo MCN layak hanya bila tarif_min_promo ≤ tarif_maks
 ```
-Contoh: pembagi 0,78, komisi 8% → 0,78 − 0,0888 = 0,6912. Untuk margin tipis, komisi 8–10% hanya masuk akal pada paket/karton bernilai tinggi atau bila harga kanal affiliate memang menampung komisi. Keuntungan AMS: **bayar per hasil** (pesanan selesai), tanpa modal di depan. Mulai rendah (2–4%) pada SKU bermargin; ingat penghapusan baru efektif 7 hari.
+Contoh: Rp35.985 × 4% × 50% = Rp719,7 → ×1,11 = **Rp799** (laporan konversi); edu: Rp50.000 − voucher Rp5.000, 10% → Rp4.500 + PPN Rp495 = **Rp4.995**. Keduanya diuji di `tests/affiliate.test.js`.
+`harga.js --ams <%> --ams-tl <%>` (tumpukan promo) dan `harga.js --ams-maks` memakai rumus yang sama.
+
+### 4.3 Cara memakai (keputusan)
+1. **Hitung dulu**: `affiliate.js komisi` per SKU dengan HPP. Tarif rekomendasi kategori > tarif maks → AMS tidak kompetitif di harga ini: pakai paket/bundel bernilai lebih tinggi, atau harga kanal yang menampung komisi (`harga_tetap`), atau lewati.
+2. **Mulai kecil & per hasil**: AMS dibayar hanya per pesanan selesai (tanpa modal di depan). Mulai dari SKU bermargin, tarif di rentang rekomendasi tetapi ≤ tarif maks. Produk baru: tarif ≥ rekomendasi min + sampel (biaya sampel dihitung sebagai biaya pemasaran).
+3. **Baca `affiliate.js status`** mingguan:
+   - produk di bawah rekomendasi minimum → affiliate jarang memilih; naikkan hanya bila ≤ tarif maks;
+   - `Terminating` → komisi masih dipotong sampai tanggal berakhir; jangan hitung hemat sebelum tanggal itu;
+   - semua pesanan tidak langsung → affiliate mempromosikan produk lain/toko, bukan SKU berkomisi; tarif efektif riil ≈ setengah tarif diset;
+   - banyak hari klik tanpa pesanan → cek harga/ulasan/stok halaman produk sebelum menaikkan tarif;
+   - tagihan menunggak > 7 hari → **minta user membayar** di Validasi Tagihan (risiko Saldo Penjual dibekukan).
+4. **`affiliate.js konversi`** bulanan: ROI = penjualan ÷ total dipotong; bandingkan tarif efektif riil dengan ROAS_BEP iklan (`iklan.md` §5) untuk memilih kanal berbayar yang lebih murah.
+5. Menaikkan/menurunkan/menghapus komisi, mendaftar Promo MCN, menyetujui sampel = **aksi user di UI** dengan persetujuan eksplisit. Ingat: hapus/turun baru efektif 7 hari kemudian.
+
+### 4.4 Catatan teknis API (eksplorasi 10-12-2026, uji live 11-12-2026)
+- REST GET `/api/v3/affiliateplatform/{config/ams, permission/initial, validation/payment_info, dashboard/latest_report_date, dashboard/seller_daily, conversion/report/list}`, `/api/v1/affiliateplatform/commissions/frozen-status`. Uang ×100.000, tarif ×1.000 (`4000` = 4%, `50000` = 50%), waktu epoch detik WIB; `32503651199` (tahun 3000) = tanpa batas. `seller_daily`: per hari `ymd, actual_amount, order_count, seller_gross_commission, clicks`; total `total_actual_amount, total_seller_commission, total_roi, clicks, seller_attribution_breakdown`. `total_seller_commission` = komisi **sebelum PPN** (snapshot uji: tepat tarif × penjualan; uji live 11-12-2026) → `status` mencetak ROI = penjualan ÷ (komisi × 1,11), sama dengan `konversi`, plus `roi_dashboard` (tanpa PPN).
+- GraphQL `POST /api/v3/affiliateplatform/gql` **hanya `query`** (guard `api()` menolak mutation). Dari tab JSON `tabBaru()` gql membalas **403**; dari halaman SPA Seller Centre berhasil (header keamanan disisipkan skrip halaman). `affiliate.js` memindah tab kolektornya ke beranda SC (navigasi saja, tanpa klik) sebelum membaca.
+- Status Otomatis Tambah Produk / QuickCreate hanya ada sebagai **mutation** (halaman `open_campaign` memanggilnya sendiri): **jangan pernah** dipanggil dari skrip.
+- Jangan baca `QueryAccountTc` / `GetSellerContact` (email/telepon pemilik). Data kreator (`creator/list`, leaderboard) = data pihak ketiga: bila perlu, simpan agregat saja; nama/username affiliate tidak disimpan.
 
 ---
 
 ## 5. Shopee Live & Video
+
+### 5.0 Data & aturan keputusan (`affiliate.js konten`, eksplorasi 10-12-2026)
+| Sinyal | Keputusan |
+|---|---|
+| `account/info.liveAuth` **false** | **Jangan usulkan** Live, Live XTRA, Iklan Live, Harga Spesial Live; fokus Video & affiliate |
+| `liveAuth` true, belum ada data Live (`overview/v3` semua `null`) | Uji 1 sesi pendek (gratis) dulu sebelum Live XTRA |
+| Video `videosWithProducts` = 0 | Tambah tag produk pada video (gratis) |
+| Tayangan efektif (>3 dtk) < 30% tayangan | Perbaiki hook 3 detik pertama |
+| `othersTransaction` > 0 (penjualan via video/live kreator lain) | Kanal ini ikut kena fee Live/Video XTRA bila aktif; hitung bersama komisi AMS |
+| Promo Livestream Affiliate | Maks **1.000** promo aktif per tipe (`streaming_promotion/get_active_counts`); diskon ditanggung penjual |
+Endpoint: GET `/api/supply/lm/sellercenter/account/info`, `/api/supply/lm/sellercenter/overview/v3?endDate&timeDim=1d|7d|30d`, `/api/supply/sellercenter/video/v3/overview?endDate&timeDim=1d|30d` (Rupiah biasa, durasi milidetik); POST `/api/v4/streaming_promotion/{get_active_counts,business_metrics}`. Daftar sesi live, video per item, demografi = tab SPA (butuh klik) → tidak dibaca. Bentuk respons (uji live 11-12-2026): `get_active_counts` → `active_promotion_counts[]{streaming_promotion_type, active_count, max_active_count}` (tipe 2 = Promo Livestream Affiliate); `business_metrics` → `data.date_range` + `data.data.{units, orders, buyers, sales, *_pct_diff}` (7 hari); satuan `sales` [cek] (nilai uji 0). Video tidak punya `timeDim=7d`: `--dim 7d` → Live 7d, Video 30d (dicetak terpisah).
 
 ### 5.1 Alat & biaya
 | Item | Biaya |
@@ -181,9 +150,10 @@ Fee hanya untuk pesanan dari kanal itu; risiko rendah bila kanal kecil, tetapi b
 ## 6. Klasifikasi biaya (ringkas)
 | Kelas | Fitur |
 |---|---|
-| Gratis (G0) | Live, Video, Affiliate Marketplace/Leaderboard, data & diagnosis iklan |
+| Gratis (G0) | Live, Video, daftar AMS, Affiliate Marketplace/Leaderboard/Kelola Affiliate/Cari MCN, chat affiliate, laporan, data & diagnosis iklan |
 | Berbayar di muka (P) | Iklan Produk/Toko/Live/Banner, Iklan Eksternal, Iklan Affiliate Meta, sampel, Koin |
-| Potongan per pesanan (B/K) | Live/Video XTRA, Isi Saldo Otomatis dari Penghasilan, komisi AMS (+PPN 11%) |
+| Potongan per pesanan (B/K) | Live/Video XTRA, Isi Saldo Otomatis dari Penghasilan, komisi AMS KomisiXTRA Produk/Khusus/Promo MCN/AMS Max (+PPN 11%, tidak langsung 50%) |
+| Berbayar sementara | Sampel Dana Kembali (kembali bila target pesanan tercapai ≤60 hari) |
 | Subsidi Shopee (S) | Voucher Live/Video, Voucher Spesial Toko (butuh iklan aktif), Proteksi ROAS, bonus saldo, subsidi komisi AMS tertentu |
 | Insentif biaya layanan | Hemat GOX bila iklan bersih ≥4% |
 
@@ -195,3 +165,6 @@ Fee hanya untuk pesanan dari kanal itu; risiko rendah bila kanal kecil, tetapi b
 | 3 | Ambang Proteksi ROAS | Sekunder [cek] |
 | 4 | ROAS di dashboard termasuk PPN? | [cek]; default ROAS_BEP × 1,11 |
 | 5 | Iklan manual kata kunci di ID | [cek di UI] |
+| 6 | Arti `op_frozen_status`, `amsMaxConsentMode`, `ams_bill_pay_type`, status AMS Max | [cek]; `op_frozen_status 1` dianggap normal |
+| 7 | GraphQL AMS 403 di luar halaman SPA | Terbukti uji live 11-12-2026; kolektor membaca dari beranda SC |
+| 8 | Bentuk respons `streaming_promotion/*` | Terbukti uji live 11-12-2026 (lihat §5.0); satuan `sales` & supply Live saat sudah pernah live tetap [cek] (toko uji belum pernah live) |

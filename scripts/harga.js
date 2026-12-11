@@ -7,29 +7,34 @@ const { args, main } = require('./cdp');
 const BANTUAN = `Kalkulator harga & guard promo Shopee (offline).
 
 Satu produk:
-  node harga.js --kategori "Makanan & Minuman > Susu UHT" --gox --promo-xtra --qty 2 --target 8000
+  node harga.js --kategori "Makanan & Minuman > Susu & Olahan > Susu UHT" --gox --promo-xtra --qty 2 --target 8000
+  node harga.js --kategori "Pakaian Wanita > Atasan > Kaos" --mall --tanggal 2026-12-20 --gox --target 50000
   node harga.js --admin 9,5 --gox-grup F --gox --berat 6000 --dim 40x30x20 --target 90000 --harga 119999
   ... --harga 12999 --diskon 500 --voucher 2000          -> bersih + verdict LANJUT/TAHAN/TOLAK
 Semua produk di profil toko (hasil analisa-toko.js, target diisi user):
   node harga.js --profil shopee-data/<shop_id>/profil.json [--diskon-pct 5] [--json]
 
-Biaya: --admin <persen> | --kategori "<path>"  --gox --gox-grup A..H --ukuran biasa|khusus
-       --berat <gram> --dim PxLxT (cm) -> ukuran otomatis bila --ukuran kosong
-       --promo-xtra | --promo-xtra-plus  --kanal live|video  --pph22 --umk --iklan-gox --mall
+Biaya: --admin <persen> | --kategori "L1 > L2 > L3" (jalur lengkap dari Seller Centre; semua kategori, data/tarif.json)
+       --mall (tabel admin Mall + biaya pembayaran 1,8%)   --tanggal YYYY-MM-DD (tanggal pesanan dibuat; default hari ini)
+       --gox --gox-grup A..H --ukuran biasa|khusus  --berat <gram> --dim PxLxT (cm) -> ukuran otomatis bila --ukuran kosong
+       --promo-xtra | --promo-xtra-plus  [--free-trial]  --kanal live|video  --spaylater 3|6
+       --po [--umur-produk <hari>]  --pph22 --umk --iklan-gox
 Tumpukan promo (kasus terburuk, per pcs kecuali disebut):
   --diskon <Rp>  --diskon-pct <%>          diskon toko ditanggung penjual
   --paket-pct <%>                          paket diskon (dianggap syarat qty terpenuhi)
   --voucher <Rp/pesanan> | --voucher-pct <%> [--voucher-maks <Rp>]  [--min-belanja <Rp>]
   --cofund-porsi <%>                       porsi voucher yang ditanggung penjual (co-fund, mis. 50)
   --koin-pct <%> [--koin-maks <Rp>]        koin cashback ditanggung penjual (per pesanan)
-  --ams <%>                                komisi affiliate AMS (+PPN 11% atas komisi)
+  --ams <%> [--ams-tl <%>]                 komisi affiliate AMS (+PPN 11%); --ams-tl = porsi pesanan tidak langsung (kena 50%)
   --ongkir-toko <Rp/pesanan>               promo ongkir toko
 Mode:
   --grosir 5,10,20 (atau --tier)  harga/pcs per tingkat qty untuk --target yang sama; + kolom ShopeeVIP bila --promo-xtra
-  --ruang                         diskon tambahan maksimum (% dan Rp) sebelum bersih < target
-                                  (voucher dianggap selalu berlaku; --min-belanja diabaikan)
+  --ruang                         diskon tambahan maksimum (% dan Rp) dengan bersih >= target; dengan --min-belanja
+                                  ditampilkan rentang aman (voucher hilang saat subtotal < min. belanja)
   --ams-maks                      komisi AMS maksimum yang masih >= target
   --roas [--hpp <Rp/pcs>]         ROAS impas iklan (tanpa HPP: iklan menghabiskan seluruh bersih)
+  --banding-segmen                Non-Mall vs Mall × kombinasi GOX/Promo XTRA/XTRA+/Live/Video untuk --harga dan/atau --target
+                                  (Mall butuh --kategori atau --admin-mall <persen>)
   --toleransi <%> (default 5)  --json
 Angka: Rupiah boleh pakai titik ribuan (12.345); persen pakai titik/koma desimal (9.5 = 9,5).
 Exit: 0 semua LANJUT · 2 ada TAHAN/TOLAK · 1 error`;
@@ -39,12 +44,12 @@ const ada = v => v !== undefined && v !== true;
 // Rupiah: titik = pemisah ribuan, koma = desimal.
 const num = v => (ada(v) ? Number(String(v).replace(/[.\s]/g, '').replace(',', '.')) : undefined);
 // Persen: titik atau koma = desimal; wajib 0..100.
-function pct(k) {
-  if (!ada(a[k])) return undefined;
-  const n = Number(String(a[k]).trim().replace(',', '.'));
-  if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error(`--${k} harus persen 0..100, dapat "${a[k]}"`);
+function persen(v, nama) {
+  const n = Number(String(v).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error(`${nama} harus persen 0..100, dapat "${v}"`);
   return n;
 }
+const pct = k => (ada(a[k]) ? persen(a[k], '--' + k) : undefined);
 
 function ukuranOtomatis() {
   if (a.ukuran || !(ada(a.berat) || ada(a.dim))) return undefined;
@@ -59,20 +64,23 @@ function opsi(p = {}, prog = {}) {
     ukuran: p.ukuran ?? a.ukuran ?? ukuranOtomatis(), gox: prog.gox ?? !!a.gox, promoXtra: prog.promo_xtra ?? !!a['promo-xtra'],
     promoXtraPlus: prog.promo_xtra_plus ?? !!a['promo-xtra-plus'], kanal: a.kanal, pph22: prog.pph22 ?? !!a.pph22,
     umk: prog.umk ?? !!a.umk, iklanGox: prog.iklan_gox ?? !!a['iklan-gox'], mall: prog.mall ?? !!a.mall,
+    freeTrial: prog.free_trial ?? !!a['free-trial'], tanggal: ada(a.tanggal) ? f.tanggalIso(a.tanggal) : undefined,
+    spaylater: a.spaylater === undefined ? undefined : String(a.spaylater), po: p.po ?? !!a.po, umurProduk: p.umur_produk ?? num(a['umur-produk']),
   };
 }
 
 const promo = () => ({
   diskon: num(a.diskon), diskonPct: pct('diskon-pct'), paketPct: pct('paket-pct'), voucher: num(a.voucher),
   voucherPct: pct('voucher-pct'), voucherMaks: num(a['voucher-maks']), minBelanja: num(a['min-belanja']),
-  cofundPorsi: pct('cofund-porsi'), koinPct: pct('koin-pct'), koinMaks: num(a['koin-maks']), amsPct: pct('ams'),
+  cofundPorsi: pct('cofund-porsi'), koinPct: pct('koin-pct'), koinMaks: num(a['koin-maks']), amsPct: pct('ams'), amsTL: pct('ams-tl'),
   ongkirToko: num(a['ongkir-toko']),
 });
 
 function nilai(p, prog) {
   const op = opsi(p, prog), komp = f.komponen(op);
   const qty = p.qty ?? num(a.qty) ?? 1, target = p.target ?? num(a.target);
-  const o = { nama: p.nama, qty, target, ukuran: op.ukuran || 'biasa', komp: komp.map(c => `${c.nama} ${c.pct}%${c.cap ? ` (maks ${f.rp(c.cap)})` : ''}`).join(' + ') };
+  const o = { nama: p.nama, qty, target, segmen: op.mall ? 'Mall' : 'Non-Mall', tanggal: f.tanggalIso(op.tanggal), ukuran: op.ukuran || 'biasa', komp: komp.map(c => `${c.nama} ${c.pct}%${c.cap ? ` (maks ${f.rp(c.cap)})` : ''}`).join(' + ') };
+  if (op.admin == null && op.kategori) o.tabel = f.labelKategori(op.kategori, op);
   if (target != null) o.harga_rekomendasi = f.hargaUntuk({ target, qty, komp });
   const mode = a.ruang || a['ams-maks'] || a.roas;
   const harga = p.harga ?? num(a.harga) ?? (mode ? o.harga_rekomendasi : undefined);
@@ -117,14 +125,30 @@ function grosir() {
   process.exit(rows.some(r => r.status !== 'OK') ? 2 : 0);
 }
 
+function banding() {
+  const target = num(a.target), harga = num(a.harga);
+  if (target == null && harga == null) throw new Error('--banding-segmen butuh --target dan/atau --harga');
+  const { mall, gox, promoXtra, promoXtraPlus, kanal, ...op } = opsi();
+  const rows = f.bandingSegmen({ ...op, adminMall: pct('admin-mall'), qty: num(a.qty) ?? 1, harga, target });
+  if (a.json) { console.log(JSON.stringify(rows, null, 1)); return; }
+  console.log(`Banding segmen · ${a.kategori || 'admin ' + op.admin + '%'} · qty ${num(a.qty) ?? 1} · tanggal pesanan ${f.tanggalIso(op.tanggal)}` + (harga != null ? ` · harga ${f.rp(harga)}` : '') + (target != null ? ` · target ${f.rp(target)}/pcs` : ''));
+  console.log('Non-Mall = Non-Star = Star = Star+ (admin sama, edu 15965). Live/Video XTRA hanya memotong pesanan dari kanal itu.');
+  console.log('| Segmen | Kombinasi | Potongan % | Bersih/pcs | Harga minimal | Verdict |');
+  console.log('|---|---|---|---|---|---|');
+  const x = v => (v == null ? '–' : f.rp(v));
+  for (const r of rows) console.log(r.error ? `| ${r.segmen} | ${r.kombinasi} | ERROR: ${r.error} | | | |` : `| ${r.segmen} | ${r.kombinasi} | ${String(r.potongan_pct).replace('.', ',')}% | ${x(r.bersih)} | ${x(r.harga_min)} | ${r.verdict || '–'} |`);
+}
+
 main(async () => {
   if (a.help) { console.log(BANTUAN); return; }
   const umur = f.umurTarif();
   if (umur > 30) console.error(`PERINGATAN: TARIF STALE (${umur} hari) — data/tarif.json as_of ${f.T.as_of}; cek ulang artikel edu sebelum memakai angka ini.`);
   if (a.grosir || a.tier) return grosir();
+  if (a['banding-segmen']) return banding();
   if (a.profil) {
     promo(); pct('toleransi'); pct('admin'); // flag global salah = exit 1, bukan ERROR per baris
     const prof = JSON.parse(fs.readFileSync(a.profil, 'utf8'));
+    for (const p of prof.produk || []) if (p.admin != null) p.admin = persen(p.admin, `admin produk "${p.nama}"`); // persen salah di profil = exit 1
     const rows = prof.produk.map(p => {
       try { return nilai(p, prof.program); } catch (e) { return { nama: p.nama, error: e.message }; }
     });

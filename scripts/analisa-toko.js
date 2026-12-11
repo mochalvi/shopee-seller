@@ -49,6 +49,7 @@ async function safe(label, fn) {
 }
 
 c.main(async () => {
+  if (a.help) { const L = fs.readFileSync(__filename, "utf8").split("\n"); return console.log(L.slice(1, L.findIndex((l, i) => i && !l.startsWith("//"))).map(l => l.slice(3)).join("\n")); }
   if (a['dari-snapshot']) return offline();
   const tab = await c.seller(port);
   const toko = await c.guard(tab, a.shop);

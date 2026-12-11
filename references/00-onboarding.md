@@ -1,6 +1,6 @@
 # Onboarding: analisa toko pertama kali
 
-**Langkah pertama selalu analisa toko**: setelah skill dipasang, untuk toko baru, dan bila laporan terakhir > 7 hari — sebelum saran apa pun (harga, promo, iklan, edit produk). Urutan:
+**Langkah pertama selalu analisa toko**, lalu **laporan harian pertama**: setelah skill dipasang, untuk toko baru, dan bila laporan analisa terakhir > 7 hari — sebelum saran apa pun (harga, promo, iklan, edit produk). Urutan: browser (§1) → `analisa-toko.js` (§2) → profil (§3) → `laporan.js harian` (§4) → sampaikan hasil (§5) → ritme (§6).
 
 ## 1. Siapkan browser yang sudah login
 
@@ -64,21 +64,34 @@ Tanyakan dan isi di `profil.json` (jangan menebak):
 | `program.pph22` | true bila PPh 22 0,5% masih dipungut | false bila Surat Pernyataan Omzet sudah diupload |
 | `program.umk` | true bila insentif UMK 50% admin aktif | |
 | `program.iklan_gox` | true bila biaya iklan bersih ≥ 4% penjualan 30 hari | tarif GOX lebih rendah |
+| `kata_kunci` (opsional) | daftar kata kunci pencarian produk utama, mis. `["kaos polos", "kaos katun"]` | dipakai `laporan.js mingguan` untuk `pesaing.js` (maks 10) |
 | anggaran iklan, kapasitas packing/hari, siapa membalas chat | konteks strategi | simpan di `catatan` |
 
 Lalu `node <skill>/scripts/harga.js --profil shopee-data/<id>/profil.json` untuk tabel harga vs target.
 
-## 4. Sampaikan hasil
+## 4. Laporan harian pertama
+
+```bash
+node <skill>/scripts/laporan.js harian --shop <shop_id> --port 9222
+```
+
+Menjalankan kolektor ringan berurutan (alarm, tenggat kirim, kesehatan/Star, chat, tenggat kampanye, iklan bila ada tanda iklan, ledger harga), masing-masing di tab sendiri dengan guard shop_id dan jeda ≥ 3 detik, lalu `next-actions.js` atas semua snapshot. Hasil: `shopee-data/<shop_id>/laporan/harian-<tanggal>.md` berisi status pengumpulan, ringkasan, **3–5 aksi prioritas** (label biaya, nilai, menu SC, skrip, izin), dan agenda 3 hari.
+
+- Beban: alarm + tenggat kirim + kesehatan + chat ±50 request (uji 11-12-2026, termasuk tab & guard), kampanye ±40, iklan bervariasi; batas bawaan 150. Batasi dengan `--maks-request <n>` atau `--hanya alarm,kesehatan,...`; captcha/login/429 → semua langkah browser sisanya dihentikan (exit 3/5), minta user menyelesaikan dulu.
+- Tanpa browser (atau untuk menyusun ulang): `laporan.js harian --shop <id> --offline`.
+- "Data belum dikumpulkan: …" di akhir daftar aksi = area yang belum punya snapshot; jalankan perintah yang disebut bila area itu relevan (mis. `insight.js promo-audit` sebelum saran promo).
+
+## 5. Sampaikan hasil
 
 Format jawaban ke user:
 1. **Status toko** dalam 3–5 baris (penjualan 30 hari, tren 7 hari, konversi, kesehatan/Star).
-2. **Temuan MERAH** (tenggat hari ini, risiko penalti/Star, stok 0 live, harga di bawah target) — masing-masing dengan aksi dan siapa yang mengerjakan.
-3. **3 peluang tercepat** urut tuas: gratis → subsidi → komisi → berbayar ([strategi.md](strategi.md)).
+2. **Aksi MERAH** dari laporan harian (tenggat hari ini, risiko penalti/Star, stok 0 live, harga di bawah target) — masing-masing dengan aksi, label biaya, dan siapa yang mengerjakan.
+3. **3 peluang tercepat** urut tuas: gratis → subsidi → komisi → berbayar ([strategi.md](strategi.md), [klasifikasi-fitur.md](klasifikasi-fitur.md)).
 4. **Pesaing** untuk 2–3 produk utama (`pesaing.js`).
-5. **Pertanyaan** yang menghalangi keputusan (target, anggaran, kapasitas).
-6. Usulan ritme pengingat ([ritme-kerja.md](ritme-kerja.md)).
+5. **Pertanyaan** yang menghalangi keputusan (target, anggaran, kapasitas, kata kunci).
+6. Usulan ritme laporan ([ritme-kerja.md](ritme-kerja.md)).
 
-## 5. Setelah onboarding
+## 6. Setelah onboarding
 
-- Jalankan ulang `analisa-toko.js` minimal mingguan dan sebelum keputusan kampanye; bandingkan dengan snapshot sebelumnya.
+- Harian `laporan.js harian`, Senin `laporan.js mingguan` (ikut menjalankan ulang `analisa-toko.js` → Aturan 0 tetap ≤ 7 hari), tgl 1 `laporan.js bulanan`; jadwal lengkap di [ritme-kerja.md](ritme-kerja.md).
 - Simpan keputusan penting user (target, anggaran, program yang diikuti) di `profil.json` → `catatan`.

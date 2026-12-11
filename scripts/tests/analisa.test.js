@@ -93,3 +93,26 @@ test('regresi review: foto <3, %, konversi kosong, voucher ×1e5, tanpa tanggal,
   assert.match(A.nilai(tanpaTgl, null, { sekarang }).laporan_md, /umur data tidak diketahui/);
   assert.doesNotThrow(() => A.nilai(S, null, { sekarang, sebelumnya: { program: {}, produk: {} } }));
 });
+
+test('perbaikan minor: judul "100% Katun", konversi/pesanan null & sentinel, snapshot pembanding, migrasi tanpa tanggal', () => {
+  const p0 = S.produk[0];
+  const q = A.kualitasListing({ ...p0, nama: 'Kaos Polos Pria 100% Katun Combed 30s Lengan Pendek' });
+  assert.ok(!q.masalah.includes('emoji/simbol di judul') && q.judul_berisiko === false);
+  const uji = produk => A.nilai({ ...S, produk: [produk] }, null, { sekarang }).temuan.some(t => /Pengunjung tinggi/.test(t.teks));
+  assert.equal(uji({ ...p0, p30: { ...p0.p30, pengunjung: 500, pesanan: null, konversi: null } }), false);       // tidak diketahui != 0
+  assert.equal(uji({ ...p0, p30: { ...p0.p30, pengunjung: 500, pesanan: 3, konversi: -1000000 } }), false);      // sentinel mydata
+  assert.equal(uji({ ...p0, p30: { ...p0.p30, pengunjung: 500, pesanan: 0, konversi: null } }), true);
+  assert.equal(A.nilaiAda(-1000000), null);
+  assert.equal(A.nilaiAda(0), 0);
+  const nama = ['2026-11-30.json', 'catatan.json', '2026-12-01.json', '2026-12-02.json', 'snapshot-sintetis.json'];
+  assert.equal(A.pilihSnapshotSebelumnya(nama, '2026-12-02.json'), '2026-12-01.json');
+  assert.equal(A.pilihSnapshotSebelumnya(nama, '2026-12-02'), '2026-12-01.json');
+  assert.equal(A.pilihSnapshotSebelumnya(nama, 'snapshot-sintetis.json'), null); // file tanpa tanggal: jangan tebak
+  assert.equal(A.pilihSnapshotSebelumnya(nama, '2026-11-30.json'), null);
+  const tanpa = { ...S, schema_version: 2, diambil: '2026-11-30T20:00:00Z' }; delete tanpa.tanggal;
+  assert.equal(A.migrasi(tanpa).tanggal, '2026-12-01'); // 03:00 WIB
+  const kosong = { ...S }; delete kosong.tanggal;
+  const r = A.nilai(kosong, null, { sekarang, sebelumnya: { ...S, tanggal: undefined } });
+  assert.match(r.laporan_md, /Data per tanggal tidak diketahui/);
+  assert.match(r.laporan_md, /Perubahan sejak snapshot sebelumnya \(tanpa tanggal\)/);
+});

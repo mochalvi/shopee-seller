@@ -191,6 +191,21 @@ Label "Analisis Produk" di Produk Saya dan `/datacenter/product/diagnosis`:
 | Penurunan Kunjungan ≥50% (10007) | – | Rank pencarian, penalti, perubahan judul terakhir |
 | "Kunjungan" UI vs `view_count` API berbeda jauh | Metrik berbeda (kemungkinan impresi) | Jangan dicampur [cek] |
 
+### 8.1 Diagnosis otomatis per produk: `scripts/insight.js diagnosis`
+`node scripts/insight.js diagnosis --port <p> --shop <shop_id>` (baca-saja, ±2–5 request) membaca `product/diagnosis/items_count` (jumlah produk per label Shopee) dan `v4/product/performance?period=past30days` (per produk), lalu menandai empat masalah. Sumber aturan: eksplorasi 10-12-2026 (research data-program §5). Angka minimum hanya agar tidak berisik, bukan aturan Shopee [cek].
+
+| Kode | Aturan (30 hari) | Artinya | Perbaikan pertama |
+|---|---|---|---|
+| `ctr` | impresi ≥1.000 dan CTR <2% | Tampil tapi tidak diklik | Foto utama (§3), 20 karakter awal judul (§2), harga per unit di kartu |
+| `konversi` | klik ≥100 dan konversi klik→pesanan <1% | Diklik tapi tidak dibeli | Harga per unit vs pesaing (`pesaing.js`), ulasan, variasi, estimasi tiba |
+| `keranjang` | masuk keranjang ≥10 dan pesanan/keranjang <20% | Ragu di checkout | Voucher min. belanja ≥ AOV, promo ongkir, paket (`promo-cek.js`) |
+| `bounce` | pengunjung ≥30 dan bounce >50% | Halaman tidak meyakinkan | Deskripsi, foto detail/ukuran/isi, video |
+
+- Nilai `-1000000` dari API = "tidak ada data", dibaca sebagai kosong (bukan 0); produk tanpa data tidak ditandai.
+- Label diagnosis Shopee (`metric_id`): 10000 penjualan turun (7 hari, ≥25%), 10003/10004 (7 hari, ≥5 pesanan), 10006 konversi buruk, 10007 kunjungan turun, 10008 (30 hari, ≥2 pesanan); arti 10002/10005/10008 belum pasti [cek].
+- Urutan kerja: perbaiki produk dengan impresi terbesar dulu; satu perubahan besar per SKU per minggu, lalu jalankan ulang setelah 7 hari.
+- Kata kunci untuk judul: `node scripts/insight.js kata-kunci --port <p> --shop <id>` (top 30 kata kunci per L1 untuk 3 kategori utama toko, kata kunci baru vs snapshot minggu lalu, peluang trending naik ≥5× dengan <1.000 produk bersaing). Jalankan mingguan.
+
 ---
 
 ## 9. Checklist audit listing (per SKU)
